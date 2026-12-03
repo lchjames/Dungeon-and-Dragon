@@ -155,3 +155,19 @@ scoped changes are merged to main
 ```
 
 After completion, the project moves from feature-slice construction into Alpha integration / usability tuning rather than adding more MVP combat subsystems by default.
+
+---
+
+# 7. Playable Alpha HTTP regression
+
+The local HTTP/SQLite gate in `tests/alpha-playable-http.test.mjs` exercises the real Worker gateway, GM and Player sessions, and a separate disposable database per component. It runs existing end-to-end playtest scripts against an ephemeral loopback URL, with a synthetic local Admin credential and no production writes.
+
+The gate covers authored Object interaction and state changes, authored Scene transition and carried flags, Story-triggered Monster and Boss spawning, Runtime Encounter resolution, Combat and Focus. It checks the sparse Map contract: in-bounds coordinates without explicit Cell overrides represent default walkable floor for both hostile Spawn types, while blocked or out-of-bounds positions remain invalid.
+
+Run locally with Node 22 or newer:
+
+```bash
+node tests/alpha-playable-http.test.mjs
+```
+
+This gate is independent of Cloudflare production D1 and does not certify a live browser session or the separate opt-in production Status verification.

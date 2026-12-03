@@ -105,7 +105,7 @@ export async function ensureRuntimeEncounterActionSchema(env) {
 
 async function mapContext(env, mapInstanceId, sceneRunId = '', sceneId = '') {
   const row = await env.DB.prepare(`
-    SELECT id, scene_run_id, scene_id, status
+    SELECT id, scene_run_id, scene_id, status, width, height
     FROM runtime_map_instances
     WHERE id = ?
     LIMIT 1
@@ -114,7 +114,7 @@ async function mapContext(env, mapInstanceId, sceneRunId = '', sceneId = '') {
   if (row.status !== 'active') throw problem('Runtime Map 已關閉。', 409, 'RUNTIME_MAP_CLOSED');
   if (sceneRunId && row.scene_run_id !== sceneRunId) throw problem('Runtime Map 唔屬於指定 Scene Run。', 409, 'RUNTIME_MAP_SCENE_RUN_MISMATCH');
   if (sceneId && row.scene_id !== sceneId) throw problem('Runtime Map 唔屬於指定 Scene。', 409, 'RUNTIME_MAP_SCENE_MISMATCH');
-  return { id: row.id, sceneRunId: row.scene_run_id, sceneId: row.scene_id, status: row.status };
+  return { id: row.id, sceneRunId: row.scene_run_id, sceneId: row.scene_id, status: row.status, width: Number(row.width), height: Number(row.height) };
 }
 
 function templateConfig(row) {
@@ -307,13 +307,17 @@ export async function spawnRuntimeMonster(env, {
   if (!spawn || !Boolean(spawn.enabled)) throw problem('Runtime Spawn Point 不存在或已停用。', 404, 'RUNTIME_SPAWN_NOT_FOUND');
   if (spawn.spawn_type !== 'any' && spawn.spawn_type !== 'monster') throw problem('呢個 Spawn Point 唔接受 Monster。', 409, 'SPAWN_TYPE_MISMATCH');
 
+  // Runtime cells are sparse: an in-bounds coordinate without an override
+  // is ordinary walkable floor, exactly as in Player/GM map movement.
+  if (spawn.x < 0 || spawn.y < 0 || spawn.x >= map.width || spawn.y >= map.height) {
+    throw problem('Monster Spawn Point 超出 Runtime Map 範圍。', 409, 'RUNTIME_SPAWN_CELL_NOT_FOUND');
+  }
   const cell = await env.DB.prepare(`
     SELECT is_walkable FROM runtime_map_cells
     WHERE map_instance_id = ? AND x = ? AND y = ?
     LIMIT 1
   `).bind(map.id, spawn.x, spawn.y).first();
-  if (!cell) throw problem('Monster Spawn Point 對應唔到 Runtime Cell。', 409, 'RUNTIME_SPAWN_CELL_NOT_FOUND');
-  if (!Boolean(cell.is_walkable)) throw problem('Monster Spawn Point 位於 blocked Cell。', 409, 'POSITION_BLOCKED');
+  if (cell && !Boolean(cell.is_walkable)) throw problem('Monster Spawn Point 位於 blocked Cell。', 409, 'POSITION_BLOCKED');
 
   const occupied = await env.DB.prepare(`
     SELECT entity_type, entity_id FROM runtime_entity_positions
@@ -505,13 +509,17 @@ export async function spawnRuntimeBoss(env, {
   if (!spawn || !Boolean(spawn.enabled)) throw problem('Runtime Spawn Point 不存在或已停用。', 404, 'RUNTIME_SPAWN_NOT_FOUND');
   if (spawn.spawn_type !== 'any' && spawn.spawn_type !== 'boss') throw problem('呢個 Spawn Point 唔接受 Boss。', 409, 'SPAWN_TYPE_MISMATCH');
 
+  // Runtime cells are sparse: an in-bounds coordinate without an override
+  // is ordinary walkable floor, exactly as in Player/GM map movement.
+  if (spawn.x < 0 || spawn.y < 0 || spawn.x >= map.width || spawn.y >= map.height) {
+    throw problem('Boss Spawn Point 超出 Runtime Map 範圍。', 409, 'RUNTIME_SPAWN_CELL_NOT_FOUND');
+  }
   const cell = await env.DB.prepare(`
     SELECT is_walkable FROM runtime_map_cells
     WHERE map_instance_id = ? AND x = ? AND y = ?
     LIMIT 1
   `).bind(map.id, spawn.x, spawn.y).first();
-  if (!cell) throw problem('Boss Spawn Point 對應唔到 Runtime Cell。', 409, 'RUNTIME_SPAWN_CELL_NOT_FOUND');
-  if (!Boolean(cell.is_walkable)) throw problem('Boss Spawn Point 位於 blocked Cell。', 409, 'POSITION_BLOCKED');
+  if (cell && !Boolean(cell.is_walkable)) throw problem('Boss Spawn Point 位於 blocked Cell。', 409, 'POSITION_BLOCKED');
 
   const occupied = await env.DB.prepare(`
     SELECT entity_type, entity_id FROM runtime_entity_positions

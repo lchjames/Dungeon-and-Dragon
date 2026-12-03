@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { createServer } from 'node:http';
+import { createHash, pbkdf2Sync, randomBytes } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import worker from '../src/inventory-weapon-gateway.js';
+
+// Exercise the actual deployed Worker code through local HTTP, with fresh
+// SQLite storage, real session cookies and no production credentials or writes.
+async function testComponent(component) {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec('PRAGMA foreign_keys=ON');
+  function statement(sql, values = []) {
+    return {
+      bind(...bindings) { return statement(sql, bindings); },
+      async first(column) {
+        const row = sqlite.prepare(sql).get(...values);
+        return column ? row?.[column] ?? null : row || null;
+      },
+      async all() { return { success: true, results: sqlite.prepare(sql).all(...values) }; },
+      async run() {
+        const result = sqlite.prepare(sql).run(...values);
+        return { success: true, meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid) } };
+      }
+    };
+  }
+  const env = { DB: {
+    prepare: statement,
+    async batch(statements) {
+      sqlite.exec('BEGIN');
+      try {
+        const result = [];
+        for (const item of statements) {
+          // D1 batch results contain rows for SELECT/PRAGMA as well as write meta.
+          // SQLite's all() executes either kind and leaves changes() available.
+          const query = sqlite.prepare(item.sql);
+          const rows = query.all(...item.values);
+          result.push({ success: true, results: rows, meta: { changes: sqlite.prepare('SELECT changes() AS value').get().value } });
+        }
+        sqlite.exec('COMMIT');
+        return result;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    }
+  }, ASSETS: { fetch: async () => new Response('Not an API route', { status: 404 }) } };
+
+  // Expose SQL and bindings only to the local test adapter's batch method.
+  const makeStatement = statement;
+  env.DB.prepare = (sql, values = []) => ({
+    ...makeStatement(sql, values), sql, values,
+    bind(...bindings) { return env.DB.prepare(sql, bindings); }
+  });
+
+
+  let requests = 0;
+  const gmPassword = 'local-playable-fixture-only';
+  const server = createServer(async (incoming, outgoing) => {
+    requests++;
+    try {
+      const chunks = [];
+      for await (const chunk of incoming) chunks.push(chunk);
+      const body = Buffer.concat(chunks);
+      const request = new Request(`http://127.0.0.1:${server.address().port}${incoming.url}`, {
+        method: incoming.method, headers: incoming.headers,
+        ...(body.length ? { body } : {})
+      });
+      const response = await worker.fetch(request, env);
+      outgoing.statusCode = response.status;
+      for (const [key, value] of response.headers) {
+        if (key !== 'set-cookie') outgoing.setHeader(key, value);
+      }
+      const cookies = response.headers.getSetCookie();
+      if (cookies.length) outgoing.setHeader('Set-Cookie', cookies);
+      outgoing.end(Buffer.from(await response.arrayBuffer()));
+    } catch (error) {
+      outgoing.statusCode = 500;
+      outgoing.setHeader('Content-Type', 'application/json');
+      outgoing.end(JSON.stringify({ ok: false, error: { code: 'LOCAL_FIXTURE_ERROR', message: error.message } }));
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const init = await worker.fetch(new Request(`${baseUrl}/api/admin/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'gm', password: gmPassword })
+    }), env);
+    assert.equal(init.status, 401);
+    const salt = randomBytes(16);
+    sqlite.prepare(`INSERT INTO users (
+      id,username,display_name,password_hash,password_salt,password_iterations,role,status,created_at,updated_at
+    ) VALUES ('local-admin',?,'gm',?,?,100000,'admin','active',?,?)`)
+      .run(`a_${createHash('sha256').update('gm').digest('hex').slice(0, 24)}`,
+        pbkdf2Sync(gmPassword, salt, 100000, 32, 'sha256').toString('base64'), salt.toString('base64'), Date.now(), Date.now());
+
+    // Warm the installed Alpha world/runtime schema through the ordinary GM
+    // route, matching an existing deployment before the authored playtest.
+    const login = await worker.fetch(new Request(`${baseUrl}/api/admin/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'gm', password: gmPassword })
+    }), env);
+    assert.equal(login.status, 200);
+    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    for (const path of ['/api/gm/bootstrap', '/api/gm/combat', '/api/gm/story', '/api/gm/world/runtime']) {
+      const warm = await worker.fetch(new Request(`${baseUrl}${path}`, { headers: { Cookie: cookie } }), env);
+      assert.equal(warm.status, 200, await warm.text());
+    }
+
+    const script = fileURLToPath(new URL(`../scripts/production-alpha-${component}-e2e.mjs`, import.meta.url));
+    // Only local fixture credentials and an ephemeral loopback address are passed.
+    // Do not inherit production execution configuration or real credentials.
+    const { stdout } = await promisify(execFile)(process.execPath, [script], {
+      env: { DND_ALPHA_EXECUTE: '1', DND_ALPHA_BASE_URL: baseUrl, DND_ALPHA_GM_USERNAME: 'gm', DND_ALPHA_GM_PASSWORD: gmPassword },
+      timeout: 30000
+    });
+    const result = JSON.parse(stdout);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.notEqual(result.mode, 'plan-only');
+    assert(requests > 15, `${component} must exercise the real HTTP flow`);
+    console.log(`Local Worker HTTP/SQLite ${component}: passed (${requests} requests)`);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    sqlite.close();
+  }
+}
+
+const components = [
+  'story-interact-object', 'scene-transition', 'story-combat', 'story-boss',
+  'runtime-resolution', 'scene-transition-authoring', 'story-object-state', 'combat'
+];
+if (process.argv[2]) {
+  assert(components.includes(process.argv[2]));
+  try { await testComponent(process.argv[2]); }
+  catch (error) {
+    console.error(process.argv[2], error.stdout, error.stderr);
+    throw error;
+  }
+} else {
+  // Each component gets a fresh process and fixture so Worker schema caches
+  // cannot accidentally refer to the previous in-memory database.
+  for (const component of components) {
+    try {
+      const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(import.meta.url), component], { timeout: 45000 });
+      console.log(stdout.trim());
+    } catch (error) {
+      console.error(error.stdout, error.stderr);
+      throw error;
+    }
+  }
+}

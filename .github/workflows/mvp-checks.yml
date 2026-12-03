@@ -123,7 +123,9 @@ jobs:
           node tests/gm-auth-redirect-contract.test.mjs
 
       - name: Scenario end-to-end regression
-        run: node tests/mvp-scenario-e2e.test.mjs
+        run: |
+          node tests/mvp-scenario-e2e.test.mjs
+          node tests/alpha-playable-http.test.mjs
 
   deploy-production:
     name: Deploy Cloudflare production
