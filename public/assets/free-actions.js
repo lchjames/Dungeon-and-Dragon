@@ -11,7 +11,7 @@ async function api(url, method='GET', body) {
   if(!res.ok) throw new Error(data.error?.message || '行動請求失敗');
   return data;
 }
-function checkText(c){return c.skillLabel+' · D100 '+c.rawRoll+' / '+c.effectiveSkillValue+' · '+(c.passed?'成功':'失敗')+(c.extremeResult!=='NONE'?' · '+c.extremeResult:'')+((c.growthStatus||c.growthEligibility?.status)==='PENDING_BALANCE'?' · 成長資格待規則確認':'');}
+function checkText(c){return c.skillLabel+' · D100 '+c.rawRoll+' / '+c.effectiveSkillValue+' · '+(c.passed?'成功':'失敗')+(c.opposed?' · 對抗檢定 '+(c.opposed.side==='SOURCE'?'發動方':'抵抗方')+' · '+(c.opposed.sourceStrictlyBreaksResistance?'突破抵抗':c.opposed.resistancePriorityOnTie?'平手，抵抗方優先':'未突破抵抗'):'')+(c.extremeResult!=='NONE'?' · '+c.extremeResult:'')+((c.growthStatus||c.growthEligibility?.status)==='PENDING_BALANCE'?' · 成長資格待規則確認':'');}
 const status = root.querySelector('[data-action-status]');
 const list = root.querySelector('[data-action-list]');
 async function refresh() {
@@ -35,7 +35,17 @@ async function refresh() {
         load.onclick=async()=>{
           load.disabled=true;
           try{
-            const {checks}=await api('/api/gm/characters/'+encodeURIComponent(action.characterId)+'/basic-skill-checks?limit=100');
+            const [{checks},{checks:opposedChecks}]=await Promise.all([
+              api('/api/gm/characters/'+encodeURIComponent(action.characterId)+'/basic-skill-checks?limit=100'),
+              api('/api/gm/basic-skill-opposed-checks?characterId='+encodeURIComponent(action.characterId)+'&limit=100')
+            ]);
+            const opposedBySide=new Map();
+            for(const o of opposedChecks){
+              for(const [side,c] of [['SOURCE',o.source],['RESISTANCE',o.resistance]]){
+                opposedBySide.set(c.id,{side,sourceStrictlyBreaksResistance:o.sourceStrictlyBreaksResistance,resistancePriorityOnTie:o.resistancePriorityOnTie});
+              }
+            }
+            for(const c of checks)if(opposedBySide.has(c.id))c.opposed=opposedBySide.get(c.id);
             const options=checks.filter(c=>c.createdAt>=action.createdAt && !action.checks.some(x=>x.id===c.id));
             const select=el('select');select.className='input';
             for(const c of options){const option=el('option',checkText(c)+' · '+c.meaningfulReason);option.value=c.id;select.append(option);}

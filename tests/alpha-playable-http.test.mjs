@@ -148,13 +148,29 @@ async function testComponent(component) {
       const second=(await call(path,playerCookie,'POST',{...body,clientRequestId:'fixture-key-other'},201)).data.action;
       await call('/api/gm/free-actions/'+second.id+'/skill-checks',cookie,'POST',{checkId:check.id},409);
       await call(path+'/'+second.id,playerCookie,'PATCH',{status:'CANCELLED'});
+      sqlite.prepare("INSERT INTO characters(id,name,status,created_at,updated_at) VALUES ('fixture-opponent','Hidden opponent','active',?,?)").run(Date.now(),Date.now());
+      sqlite.prepare("INSERT INTO character_skills(id,character_id,key,label,natural_value,created_at,updated_at) VALUES ('fixture-opponent-perception','fixture-opponent','perception','察覺',30,?,?)").run(Date.now(),Date.now());
+      const opposition=(await call('/api/gm/basic-skill-opposed-checks',cookie,'POST',{
+        source:{characterId:'fixture-action',skillKey:'perception',rawRoll:10},
+        resistance:{characterId:'fixture-opponent',skillKey:'perception',rawRoll:10},
+        meaningfulReason:'Opposed inspection',context:{secret:'hidden'}
+      },201)).data.opposedCheck;
+      await call(link,cookie,'POST',{checkId:opposition.resistance.id},409);
+      const opposedLinked=(await call(link,cookie,'POST',{checkId:opposition.source.id})).data.action;
+      assert.equal(opposedLinked.checks.find(c=>c.id===opposition.source.id).opposed.side,'SOURCE');
+      const playerOpposition=(await call(path,playerCookie)).data.actions.find(r=>r.id===a.id).checks.find(c=>c.id===opposition.source.id);
+      assert.equal(playerOpposition.opposed.resistancePriorityOnTie,true);
+      assert.equal(playerOpposition.opposed.sourceStrictlyBreaksResistance,false);
+      assert.equal(playerOpposition.opposed.side,'SOURCE');
+      assert(!JSON.stringify(playerOpposition).includes('fixture-opponent'));
+      assert(!JSON.stringify(playerOpposition).includes('hidden'));
       await call('/api/gm/free-actions/'+a.id,cookie,'PATCH',{status:'RESOLVED',narrative:'You notice a mark.'});
       await call(path+'/'+a.id,playerCookie,'PATCH',{status:'CANCELLED'},409);
       const history=(await call(path,playerCookie)).data.actions;
       const resolved=history.find(r=>r.id===a.id);
       assert.equal(resolved.narrative,'You notice a mark.');
       assert.equal(resolved.status,'RESOLVED');
-      assert.equal(resolved.checks.length,1);
+      assert.equal(resolved.checks.length,2);
       assert.equal((await call('/api/gm/free-actions',cookie)).data.actions.length,0);
       const b=(await call(path,playerCookie,'POST',{...body,clientRequestId:'fixture-key-2'},201)).data.action;
       await call(path+'/'+b.id,playerCookie,'PATCH',{status:'CANCELLED'});

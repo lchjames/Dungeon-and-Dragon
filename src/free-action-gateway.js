@@ -1,4 +1,4 @@
-import { ensureBasicSkillCheckAuthority } from './basic-skill-check-authority.js';
+import { ensureOpposedD100Authority } from './opposed-d100-authority.js';
 const schema = "CREATE TABLE IF NOT EXISTS free_action_requests (\n  id TEXT PRIMARY KEY,\n  character_id TEXT NOT NULL REFERENCES characters(id),\n  owner_user_id TEXT NOT NULL REFERENCES users(id),\n  client_request_id TEXT NOT NULL,\n  declaration TEXT NOT NULL,\n  context_json TEXT NOT NULL DEFAULT 'null',\n  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','RESOLVED','REJECTED','CANCELLED')),\n  narrative TEXT NOT NULL DEFAULT '',\n  created_at INTEGER NOT NULL,\n  decided_at INTEGER,\n  decided_by_user_id TEXT REFERENCES users(id),\n  UNIQUE(character_id,client_request_id)\n);\nCREATE INDEX IF NOT EXISTS idx_free_action_queue ON free_action_requests(status,created_at);".split(";").map(s => s.trim()).filter(Boolean);
 async function ensure(env) {
   for (const sql of schema) await env.DB.prepare(sql).run();
@@ -11,13 +11,22 @@ async function views(env,rows,gm) {
   for(let offset=0;offset<rows.length;offset+=50){
     const ids=rows.slice(offset,offset+50).map(row=>row.id);
     const {results:checks}=await env.DB.prepare(`SELECT l.action_id AS actionId,c.id,c.skill_label AS skillLabel,c.raw_roll AS rawRoll,
-      c.effective_skill_value AS effectiveSkillValue,c.passed,c.extreme_result AS extremeResult,c.created_at AS createdAt,g.growth_status AS growthStatus
+      c.effective_skill_value AS effectiveSkillValue,c.passed,c.extreme_result AS extremeResult,c.created_at AS createdAt,g.growth_status AS growthStatus,
+      CASE WHEN os.id IS NOT NULL THEN 'SOURCE' WHEN ors.id IS NOT NULL THEN 'RESISTANCE' END AS opposedSide,
+      COALESCE(os.source_strictly_breaks_resistance,ors.source_strictly_breaks_resistance) AS sourceBreaksResistance,
+      COALESCE(os.resistance_priority_on_tie,ors.resistance_priority_on_tie) AS resistancePriorityOnTie
       FROM free_action_skill_checks l JOIN character_skill_check_log c ON c.id=l.check_id
       LEFT JOIN character_skill_growth_eligibility_log g ON g.skill_check_id=c.id
+      LEFT JOIN basic_skill_opposed_check_log os ON os.source_check_id=c.id
+      LEFT JOIN basic_skill_opposed_check_log ors ON ors.resistance_check_id=c.id
       WHERE l.action_id IN (${ids.map(()=>'?').join(',')}) ORDER BY l.linked_at,c.id`).bind(...ids).all();
     for(const {actionId,...check} of checks){
       if(!grouped.has(actionId))grouped.set(actionId,[]);
-      grouped.get(actionId).push({...check,passed:Boolean(check.passed)});
+      const {opposedSide,sourceBreaksResistance,resistancePriorityOnTie,...safeCheck}=check;
+      grouped.get(actionId).push({...safeCheck,passed:Boolean(check.passed),...(opposedSide?{opposed:{
+        side:opposedSide,sourceStrictlyBreaksResistance:Boolean(sourceBreaksResistance),
+        resistancePriorityOnTie:Boolean(resistancePriorityOnTie)
+      }}:{})});
     }
   }
   return rows.map(row=>({id:row.id,characterId:row.character_id,characterName:row.character_name,
@@ -48,7 +57,7 @@ export async function handleFreeAction(request, env, helpers) {
   const character = player ? await requireCharacter(env, characterId, user) : null;
   if (request.method !== 'GET' && !validOrigin(request)) fail('來源驗證失敗。', 403);
   await ensure(env);
-  await ensureBasicSkillCheckAuthority(env);
+  await ensureOpposedD100Authority(env);
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS free_action_skill_checks (
     action_id TEXT NOT NULL REFERENCES free_action_requests(id),
     check_id TEXT NOT NULL UNIQUE REFERENCES character_skill_check_log(id),
