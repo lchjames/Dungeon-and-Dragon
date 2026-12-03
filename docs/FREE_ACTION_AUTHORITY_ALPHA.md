@@ -11,3 +11,9 @@ A narrative decision alone **does not** roll dice, consume an Action, spend MP, 
 - Phase 4: structured interpretation/suggestions with explicit GM review; provider configuration and fail-safe boundaries.
 - Phase 5: campaign workflows, scenario/player presentation, GM authoring UX, architecture maintenance.
 - Skill growth numbers, ability conversion/effect weights and activation remain pending explicit canonical rules; see FUTURE_UPDATE_BACKLOG and ABILITY_POWER_REFERENCE_AUTHORITY_ALPHA.
+
+## Linked Basic Skill D100 evidence
+
+GM first records a meaningful check with the existing Character Basic Skill D100 authority. In the pending free-action card, choose 「連結正式技能檢定」, select the relevant audit and confirm. Only an audit for that same character, recorded no earlier than the declaration, can be linked. An audit can belong to at most one declaration; the server atomically attaches it only while the declaration is pending, and repeat attachment of the same audit is idempotent. This is evidence linkage, not a second roll, automatic settlement, or growth grant. Closing or withdrawing an action does not undo already-recorded checks. Player views include safe roll results and pending growth eligibility, never private GM reasoning or context. The Player panel also shows the latest 30 formal checks independent of free action linkage.
+
+Remaining: connect other existing adjudication evidence (opposed checks/story outcomes), AI interpretation and campaign-level workflows; no speculative action economy or effect conversion.

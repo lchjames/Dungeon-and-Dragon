@@ -11,13 +11,14 @@ async function api(url, method='GET', body) {
   if(!res.ok) throw new Error(data.error?.message || '行動請求失敗');
   return data;
 }
+function checkText(c){return c.skillLabel+' · D100 '+c.rawRoll+' / '+c.effectiveSkillValue+' · '+(c.passed?'成功':'失敗')+(c.extremeResult!=='NONE'?' · '+c.extremeResult:'')+((c.growthStatus||c.growthEligibility?.status)==='PENDING_BALANCE'?' · 成長資格待規則確認':'');}
 const status = root.querySelector('[data-action-status]');
 const list = root.querySelector('[data-action-list]');
 async function refresh() {
   const id=selected(), ticket=++epoch;
   if(player && !id){root.hidden=true;current='';retry=null;return;}
   root.hidden=false;
-  if(player && current!==id){current=id;root.querySelector('textarea').value='';retry=null;list.replaceChildren();}
+  if(player && current!==id){current=id;root.querySelector('textarea').value='';retry=null;list.replaceChildren();root.querySelector('[data-check-history]').replaceChildren();}
   try{
     const data=await api(endpoint(id));
     if(ticket!==epoch || (player && selected()!==id))return;
@@ -28,6 +29,26 @@ async function refresh() {
       item.append(el('strong',action.characterName+' · '+action.status),el('p',action.declaration));
       if(action.context)item.append(el('p',action.context.mapName+' ('+action.context.x+', '+action.context.y+')'));
       if(action.narrative)item.append(el('p',action.narrative));
+      for(const check of action.checks||[])item.append(el('p',checkText(check)));
+      if(gm && action.status==='PENDING'){
+        const load=el('button','連結正式技能檢定');load.type='button';load.className='button button-small';
+        load.onclick=async()=>{
+          load.disabled=true;
+          try{
+            const {checks}=await api('/api/gm/characters/'+encodeURIComponent(action.characterId)+'/basic-skill-checks?limit=100');
+            const options=checks.filter(c=>c.createdAt>=action.createdAt && !action.checks.some(x=>x.id===c.id));
+            const select=el('select');select.className='input';
+            for(const c of options){const option=el('option',checkText(c)+' · '+c.meaningfulReason);option.value=c.id;select.append(option);}
+            if(!options.length){status.textContent='請先使用 GM Character 的 Basic Skill D100 工具記錄正式檢定。';load.disabled=false;return;}
+            const attach=el('button','確認連結');attach.type='button';attach.className='button button-small';
+            attach.onclick=async()=>{attach.disabled=true;try{
+              await api('/api/gm/free-actions/'+encodeURIComponent(action.id)+'/skill-checks','POST',{checkId:select.value});await refresh();
+            }catch(e){status.textContent=e.message;attach.disabled=false;}};
+            load.after(select,attach);
+          }catch(e){status.textContent=e.message;load.disabled=false;}
+        };
+        item.append(load);
+      }
       if(action.status==='PENDING'){
         const note=gm?el('textarea'):null;
         if(note){note.className='textarea';note.maxLength=2000;note.placeholder='玩家可見的裁決';item.append(note);}
@@ -46,6 +67,15 @@ async function refresh() {
       list.append(item);
     }
     if(!data.actions.length)list.append(el('p','暫時沒有行動。'));
+    if(player){
+      const history=root.querySelector('[data-check-history]');
+      history.replaceChildren(el('p','載入中…'));
+      try{
+        const {checks}=await api('/api/player/characters/'+encodeURIComponent(id)+'/basic-skill-checks?limit=30');
+        if(ticket!==epoch||selected()!==id)return;
+        history.replaceChildren(...(checks.length?checks.map(c=>el('p',new Date(c.createdAt).toLocaleString()+' · '+checkText(c))):[el('p','暫時沒有正式技能檢定。')]));
+      }catch(e){if(ticket===epoch)history.replaceChildren(el('p',e.message));}
+    }
   }catch(e){if(ticket===epoch)status.textContent=e.message;}
 }
 root.querySelector('[data-action-refresh]').onclick=refresh;
