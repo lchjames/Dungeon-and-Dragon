@@ -18,6 +18,7 @@
   <script type="module" src="/assets/gm-inventory-weapons.js"></script>
   <script type="module" src="/assets/gm-abilities.js"></script>
   <script type="module" src="/assets/gm-story-script-tool.js"></script>
+  <script type="module" src="/assets/free-actions.js"></script>
 </head>
 <body class="admin-body">
   <aside class="sidebar">
@@ -52,7 +53,13 @@
           <div class="workspace-hero">
             <div><p class="eyebrow">CAMPAIGN</p><h2 id="campaign-name">D&D Campaign</h2><p class="lede compact">此 GM Workspace 只使用 D1 authoritative Character data；舊 browser localStorage Character editor 已退出 MVP authoritative path。 <a href="/playtest/gm/">查看第一場冒險教學</a>。</p></div>
           </div>
-          <div class="metric-grid">
+          <section id="gm-free-actions" class="panel">
+          <div class="panel-heading"><h3>自由行動｜GM 待處理</h3><button type="button" class="button button-small" data-action-refresh>重新整理</button></div>
+          <p class="muted">由真人 GM 裁決；此功能不會自動消耗資源或改變世界狀態。</p>
+          
+          <div data-action-status role="status" aria-live="polite"></div><div data-action-list class="stack-list"></div>
+        </section>
+        <div class="metric-grid">
             <article class="metric-card"><span>Players</span><strong id="metric-players">0</strong><small>Active player Users</small></article>
             <article class="metric-card"><span>Characters</span><strong id="metric-characters">0</strong><small>All D1 Characters</small></article>
             <article class="metric-card"><span>Active</span><strong id="metric-active">0</strong><small>Playable Characters</small></article>

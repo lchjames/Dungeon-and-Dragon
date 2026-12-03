@@ -108,6 +108,40 @@ async function testComponent(component) {
       assert.equal(warm.status, 200, await warm.text());
     }
 
+    if(component === 'free-action') {
+      async function call(path, session, method='GET', body, expected=200) {
+        const res=await fetch(baseUrl+path,{method,headers:{Cookie:session||'', 'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+        const data=await res.json();
+        assert.equal(res.status,expected,JSON.stringify(data));
+        return {data,cookie:res.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ')};
+      }
+      const player=await call('/api/auth/register','','POST',{username:'u_'+createHash('sha256').update('action player').digest('hex').slice(0,24),displayName:'Action Player',password:'dnd-key:1234'},201);
+      const playerCookie=player.cookie;
+      const me=await call('/api/auth/me',playerCookie);
+      const owner=me.data.user.id;
+      sqlite.prepare("INSERT INTO characters(id,owner_user_id,name,status,created_at,updated_at) VALUES ('fixture-action',?,'Free Action Hero','active',?,?)").run(owner,Date.now(),Date.now());
+      const path='/api/player/characters/fixture-action/free-actions';
+      await call(path,'','GET',undefined,401);
+      await call('/api/gm/free-actions',playerCookie,'GET',undefined,403);
+      const body={declaration:'Inspect the ancient door',clientRequestId:'fixture-key-1',context:{fake:true}};
+      const a=(await call(path,playerCookie,'POST',body,201)).data.action;
+      const duplicate=(await call(path,playerCookie,'POST',body,201)).data.action;
+      assert.equal(duplicate.id,a.id);
+      await call(path,playerCookie,'POST',{...body,declaration:'Different'},409);
+      const queue=(await call('/api/gm/free-actions',cookie)).data.actions;
+      assert.equal(queue.length,1);assert.equal(queue[0].context,null);
+      await call('/api/gm/free-actions/'+a.id,cookie,'PATCH',{status:'RESOLVED',narrative:'You notice a mark.'});
+      await call(path+'/'+a.id,playerCookie,'PATCH',{status:'CANCELLED'},409);
+      const history=(await call(path,playerCookie)).data.actions;
+      assert.equal(history[0].narrative,'You notice a mark.');
+      assert.equal(history[0].status,'RESOLVED');
+      assert.equal((await call('/api/gm/free-actions',cookie)).data.actions.length,0);
+      const b=(await call(path,playerCookie,'POST',{...body,clientRequestId:'fixture-key-2'},201)).data.action;
+      await call(path+'/'+b.id,playerCookie,'PATCH',{status:'CANCELLED'});
+      await call('/api/gm/free-actions/'+b.id,cookie,'PATCH',{status:'RESOLVED',narrative:'Too late'},409);
+      console.log('Local Worker HTTP/SQLite free-action: passed');
+      return;
+    }
     const script = fileURLToPath(new URL(`../scripts/production-alpha-${component}-e2e.mjs`, import.meta.url));
     // Only local fixture credentials and an ephemeral loopback address are passed.
     // Do not inherit production execution configuration or real credentials.
@@ -128,7 +162,7 @@ async function testComponent(component) {
 
 const components = [
   'story-interact-object', 'scene-transition', 'story-combat', 'story-boss',
-  'runtime-resolution', 'scene-transition-authoring', 'story-object-state', 'combat'
+  'runtime-resolution', 'scene-transition-authoring', 'story-object-state', 'combat', 'free-action'
 ];
 if (process.argv[2]) {
   assert(components.includes(process.argv[2]));

@@ -12,6 +12,7 @@
   <script type="module" src="/assets/player-creation-skills.js"></script>
   <script type="module" src="/assets/player-map-ui.js"></script>
   <script type="module" src="/assets/player-combat.js"></script>
+  <script type="module" src="/assets/free-actions.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -95,6 +96,12 @@
           </div>
         </div>
 
+        <section id="player-free-actions" class="panel" hidden>
+          <div class="panel-heading"><h3>自由行動｜向 GM 宣告</h3><button type="button" class="button button-small" data-action-refresh>重新整理</button></div>
+          <p class="muted">由真人 GM 裁決；此功能不會自動消耗資源或改變世界狀態。</p>
+          <form><textarea class="textarea" required maxlength="2000" placeholder="描述你想做的事情"></textarea><button class="button" type="submit">提交行動</button></form>
+          <div data-action-status role="status" aria-live="polite"></div><div data-action-list class="stack-list"></div>
+        </section>
         <nav class="tabbar" aria-label="Character sections">
           <button class="tab active" type="button" data-tab="overview">Overview</button>
           <button class="tab" type="button" data-tab="inventory">Inventory</button>
