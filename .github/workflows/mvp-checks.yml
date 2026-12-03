@@ -43,6 +43,7 @@ jobs:
           node tests/inventory-weapon-authority.test.mjs
           node tests/currency-exchange-authority.test.mjs
           node tests/ability-rules.test.mjs
+          node tests/ability-power-reference.test.mjs
           node tests/opposed-d100-rules.test.mjs
           node tests/status-effect-rules.test.mjs
           node tests/non-damage-effect-settlement-rules.test.mjs

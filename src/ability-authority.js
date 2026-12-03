@@ -2,6 +2,7 @@ import { ABILITY_SCHEMA } from './ability-schema.js';
 import {
   MAGIC_ABILITY_ATTRIBUTE_TYPES,
   defaultAbilityMpCost,
+  abilityPowerReference,
   normalizeAbilityDefinition,
   normalizeAbilityMpCost,
   parseObject,
@@ -48,6 +49,7 @@ function toDefinition(row) {
     prerequisites: parseObject(row.prerequisites_json, {}),
     mpCost,
     referenceMpCost: defaultAbilityMpCost(row.rank_code),
+    powerReference: abilityPowerReference(row.classification_status === 'CLASSIFIED' ? row.rank_code : null, mpCost),
     resourceProfileStatus: mpCost === null ? 'PENDING' : 'APPROVED',
     resourceApprovedByUserId: row.resource_approved_by_user_id || null,
     resourceApprovedAt: row.resource_approved_at === null || row.resource_approved_at === undefined ? null : Number(row.resource_approved_at),
@@ -75,6 +77,7 @@ function snapshot(definition) {
     prerequisites: definition.prerequisites,
     mpCost: definition.mpCost ?? null,
     referenceMpCost: definition.referenceMpCost ?? defaultAbilityMpCost(definition.rankCode),
+    powerReference: abilityPowerReference(definition.classificationStatus === 'CLASSIFIED' ? definition.rankCode : null, definition.mpCost),
     libraryVisibility: definition.libraryVisibility,
     status: definition.status,
     classificationStatus: definition.classificationStatus

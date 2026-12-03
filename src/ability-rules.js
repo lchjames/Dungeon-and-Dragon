@@ -1,6 +1,7 @@
 export const ABILITY_ATTRIBUTE_TYPES = Object.freeze(['PHYSICAL', 'LIGHT', 'DARK', 'FIRE', 'WATER', 'WIND', 'EARTH', 'LIGHTNING', 'WOOD']);
 export const MAGIC_ABILITY_ATTRIBUTE_TYPES = Object.freeze(['LIGHT', 'DARK', 'FIRE', 'WATER', 'WIND', 'EARTH', 'LIGHTNING', 'WOOD']);
 export const ABILITY_DEFAULT_MP_COSTS = Object.freeze({ '1': 1, '2': 5, '3': 10, '4': 20, '5': 40, '6': 80, '7': 160, '8': 320, '9': 640 });
+export const ABILITY_RANK_POWER_INDEX = Object.freeze(Object.fromEntries(Array.from({ length: 9 }, (_, index) => [String(index + 1), 3 ** index])));
 const ATTRIBUTE_SET = new Set(ABILITY_ATTRIBUTE_TYPES);
 const RANK_CODES = new Set(['1','2','3','4','5','6','7','8','9','SPECIAL']);
 const TARGET_PATTERNS = new Set(['SELF','SINGLE','MULTI_TARGET','AREA','LINE','CONE']);
@@ -22,6 +23,37 @@ export function parseObject(value, fallback = {}) {
 export function defaultAbilityMpCost(rankCode) {
   const key = String(rankCode ?? '').trim().toUpperCase();
   return Object.prototype.hasOwnProperty.call(ABILITY_DEFAULT_MP_COSTS, key) ? ABILITY_DEFAULT_MP_COSTS[key] : null;
+}
+
+export function defaultAbilityPowerIndex(rankCode) {
+  const key = String(rankCode ?? '').trim().toUpperCase();
+  return Object.prototype.hasOwnProperty.call(ABILITY_RANK_POWER_INDEX, key) ? ABILITY_RANK_POWER_INDEX[key] : null;
+}
+
+// This is a canonical abstract budget reference, never a damage multiplier.
+// SPECIAL has an approved MP cost, but the conversion to an effect package
+// is not canonical yet. Show adjacent reference anchors without interpolating.
+export function abilityPowerReference(rankCode, mpCost = null) {
+  const key = String(rankCode ?? '').trim().toUpperCase();
+  const powerIndex = defaultAbilityPowerIndex(key);
+  if (powerIndex !== null) return {
+    kind: 'RANK_INDEX', powerIndex, referenceMpCost: defaultAbilityMpCost(key),
+    approvedMpCost: normalizeAbilityMpCost(mpCost),
+    lowerAnchor: null, upperAnchor: null
+  };
+  if (key !== 'SPECIAL') return {
+    kind: 'UNCLASSIFIED', powerIndex: null, referenceMpCost: null,
+    approvedMpCost: null, lowerAnchor: null, upperAnchor: null
+  };
+  const approvedMpCost = normalizeAbilityMpCost(mpCost);
+  const anchors = Object.keys(ABILITY_DEFAULT_MP_COSTS).map(rankCode => ({
+    rankCode, mpCost: defaultAbilityMpCost(rankCode), powerIndex: defaultAbilityPowerIndex(rankCode)
+  }));
+  return {
+    kind: 'SPECIAL_MP_ANCHORS', powerIndex: null, referenceMpCost: null, approvedMpCost,
+    lowerAnchor: approvedMpCost === null ? null : anchors.filter(anchor => anchor.mpCost <= approvedMpCost).at(-1) ?? null,
+    upperAnchor: approvedMpCost === null ? null : anchors.find(anchor => anchor.mpCost >= approvedMpCost) ?? null
+  };
 }
 
 export function normalizeAbilityMpCost(value, { required = false } = {}) {

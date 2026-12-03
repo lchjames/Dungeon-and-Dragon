@@ -74,12 +74,15 @@ function abilityCard(ability) {
   const source = ability.grantSourceName || ability.grantSourceType || ability.acquisitionMode || '';
   const reason = reasonText(ability);
   const mastery = ability.attributeType === 'PHYSICAL' && ability.requiredMasteryType ? `<span class="tag">${escapeHtml(ability.requiredMasteryType)} 專精</span>` : '';
+  const power = ability.powerReference?.kind === 'RANK_INDEX'
+    ? `<span class="tag" title="抽象能力總預算，唔係傷害倍率">Power Index ${escapeHtml(ability.powerReference.powerIndex)}</span>`
+    : '';
   const reference = ability.referenceMpCost != null && ability.mpCost !== ability.referenceMpCost
     ? `<small class="muted">Rank Reference：${escapeHtml(ability.referenceMpCost)} MP；實際批准成本以卡片 MP 為準。</small>`
     : '';
   return `<article class="stack-item">
     <div>
-      <div class="row-inline"><h4>${escapeHtml(ability.canonicalNameZh || ability.name)}</h4><span class="tag">${escapeHtml(rank)}</span><span class="tag">${escapeHtml(ability.abilityType || 'ABILITY')}</span>${mastery}${statusLabel(ability)}${resourceLabels(ability)}</div>
+      <div class="row-inline"><h4>${escapeHtml(ability.canonicalNameZh || ability.name)}</h4><span class="tag">${escapeHtml(rank)}</span><span class="tag">${escapeHtml(ability.abilityType || 'ABILITY')}</span>${mastery}${power}${statusLabel(ability)}${resourceLabels(ability)}</div>
       <p>${escapeHtml(ability.descriptionZh || ability.description || '暫無說明')}</p>
       ${reason ? `<p class="muted">${escapeHtml(reason)}</p>` : ''}
       ${reference}

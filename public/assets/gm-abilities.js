@@ -38,7 +38,7 @@ function ensurePanel() {
           <label class="field"><span>繁體中文名稱</span><input id="gm-ability-name" class="input" maxlength="120"></label>
           <label class="field"><span>屬性／分類</span><select id="gm-ability-attribute" class="input">${ATTRIBUTES.map(x => `<option value="${x}">${LABELS[x]}</option>`).join('')}</select></label>
           <label class="field"><span>階級</span><select id="gm-ability-rank" class="input">${[1,2,3,4,5,6,7,8,9].map(x => `<option value="${x}">${x}階</option>`).join('')}<option value="SPECIAL">SPECIAL</option></select></label>
-          <label class="field"><span>Approved MP Cost</span><input id="gm-ability-mp-cost" class="input" type="number" min="1" step="1" value="1"><small id="gm-ability-mp-reference">Rank 1 Reference：1 MP。可按批准後Power Package調整。</small></label>
+          <label class="field"><span>Approved MP Cost</span><input id="gm-ability-mp-cost" class="input" type="number" min="1" step="1" value="1"><small id="gm-ability-mp-reference">Rank 1 Reference：1 MP。抽象 Power Index 1，唔係傷害倍率。</small></label>
           <label class="field"><span>能力類型</span><input id="gm-ability-type" class="input" value="ABILITY" maxlength="80"></label>
           <label class="field"><span>Target Pattern</span><select id="gm-ability-target" class="input"><option value="">未指定</option><option>SELF</option><option>SINGLE</option><option>MULTI_TARGET</option><option>AREA</option><option>LINE</option><option>CONE</option></select></label>
           <label class="field"><span>Required Physical Mastery</span><input id="gm-ability-physical-source" class="input" maxlength="80" placeholder="例如 SWORD；PHYSICAL Ability 必填"><small>PHYSICAL 只係 Ability 分類，唔係角色總階級。物理 Ability 由此專精階級控制使用資格。</small></label>
@@ -98,7 +98,7 @@ function syncMpReference({ applyDefault = false } = {}) {
   const input = $('#gm-ability-mp-cost');
   if (hint) hint.textContent = reference == null
     ? 'SPECIAL 沒有固定Rank Reference；必須輸入已批准整數 MP Cost。'
-    : `Rank ${rank} Reference：${reference} MP。Reference 唔係硬公式，可按批准後Power Package調整。`;
+    : `Rank ${rank} Reference：${reference} MP。抽象 Power Index ${3 ** (Number(rank) - 1)}，唔係傷害倍率。Reference 唔會覆蓋批准成本。`;
   if (applyDefault && input && reference != null) input.value = String(reference);
   if (applyDefault && input && reference == null) input.value = '';
 }
@@ -121,12 +121,24 @@ function resetEditor() {
   syncMpReference({ applyDefault: true });
 }
 
+function powerReferenceLabel(item) {
+  const reference = item.powerReference;
+  if (reference?.kind === 'RANK_INDEX') return `<span class="tag">Power Index ${escapeHtml(reference.powerIndex)}</span>`;
+  if (reference?.kind !== 'SPECIAL_MP_ANCHORS') return '';
+  if (reference.approvedMpCost == null) return '<span class="tag">SPECIAL · MP 待批准</span>';
+  const lower = reference.lowerAnchor;
+  const upper = reference.upperAnchor;
+  const anchors = lower?.rankCode === upper?.rankCode ? `Rank ${lower.rankCode}` :
+    upper ? `Rank ${lower?.rankCode || '—'}–${upper.rankCode}` : `高於 Rank ${lower?.rankCode || '9'} MP reference`;
+  return `<span class="tag">SPECIAL · ${escapeHtml(anchors)}</span>`;
+}
+
 function renderDefinitions() {
   const library = $('#gm-ability-library');
   const select = $('#gm-grant-ability-definition');
   if (!library || !select) return;
   library.innerHTML = definitions.length ? definitions.map(item => `<article class="stack-item">
-    <div><div class="row-inline"><h4>${escapeHtml(item.canonicalNameZh)}</h4><span class="tag">${escapeHtml(item.attributeType || '待分類')}</span><span class="tag">${escapeHtml(item.rankCode || '—')}</span><span class="tag">${item.mpCost == null ? 'MP pending' : `MP ${escapeHtml(item.mpCost)}`}</span>${item.attributeType === 'PHYSICAL' && item.requiredMasteryType ? `<span class="tag">${escapeHtml(item.requiredMasteryType)} mastery</span>` : ''}${item.classificationStatus === 'NEEDS_CLASSIFICATION' ? '<span class="status-pill">needs classification</span>' : ''}${item.status !== 'active' ? '<span class="status-pill">inactive</span>' : ''}</div><p>${escapeHtml(item.descriptionZh || '暫無說明')}</p>${item.referenceMpCost != null && item.mpCost !== item.referenceMpCost ? `<small class="muted">Rank Reference ${escapeHtml(item.referenceMpCost)} MP · approved ${item.mpCost == null ? 'pending' : escapeHtml(item.mpCost)}</small>` : ''}</div>
+    <div><div class="row-inline"><h4>${escapeHtml(item.canonicalNameZh)}</h4><span class="tag">${escapeHtml(item.attributeType || '待分類')}</span><span class="tag">${escapeHtml(item.rankCode || '—')}</span>${powerReferenceLabel(item)}<span class="tag">${item.mpCost == null ? 'MP pending' : `MP ${escapeHtml(item.mpCost)}`}</span>${item.attributeType === 'PHYSICAL' && item.requiredMasteryType ? `<span class="tag">${escapeHtml(item.requiredMasteryType)} mastery</span>` : ''}${item.classificationStatus === 'NEEDS_CLASSIFICATION' ? '<span class="status-pill">needs classification</span>' : ''}${item.status !== 'active' ? '<span class="status-pill">inactive</span>' : ''}</div><p>${escapeHtml(item.descriptionZh || '暫無說明')}</p>${item.referenceMpCost != null && item.mpCost !== item.referenceMpCost ? `<small class="muted">Rank Reference ${escapeHtml(item.referenceMpCost)} MP · approved ${item.mpCost == null ? 'pending' : escapeHtml(item.mpCost)}</small>` : ''}</div>
     <button class="button button-small button-ghost" type="button" data-edit-ability="${escapeHtml(item.id)}">Edit</button>
   </article>`).join('') : '<p class="muted">Ability Library is empty.</p>';
   const active = definitions.filter(item => item.status === 'active' && item.classificationStatus === 'CLASSIFIED');
@@ -148,7 +160,7 @@ function renderCharacterAbilities(items = []) {
     const mastery = item.attributeType === 'PHYSICAL' && item.requiredMasteryType ? ` · ${item.requiredMasteryType} ${item.currentMasteryRank ?? 0}階` : '';
     const resource = item.activationResource || {};
     const resourceText = resource.status === 'PENDING_PROFILE' ? 'MP pending' : (resource.mpCost == null ? 'MP —' : `MP ${resource.mpCost} · ${resource.status}`);
-    return `<article class="stack-item"><div><div class="row-inline"><h4>${escapeHtml(item.canonicalNameZh)}</h4><span class="tag">${escapeHtml(item.attributeType || '待分類')}</span><span class="tag">${escapeHtml(item.rankCode || '—')}</span><span class="tag">${escapeHtml(resourceText)}</span><span class="status-pill">${escapeHtml(item.usability?.status || 'UNRESOLVED')}</span></div><p>${escapeHtml(reasons || item.descriptionZh || '')}</p><small class="muted">${escapeHtml(item.acquisitionMode)}${item.grantSourceName ? ` · ${escapeHtml(item.grantSourceName)}` : ''}${escapeHtml(mastery)}</small></div></article>`;
+    return `<article class="stack-item"><div><div class="row-inline"><h4>${escapeHtml(item.canonicalNameZh)}</h4><span class="tag">${escapeHtml(item.attributeType || '待分類')}</span><span class="tag">${escapeHtml(item.rankCode || '—')}</span>${powerReferenceLabel(item)}<span class="tag">${escapeHtml(resourceText)}</span><span class="status-pill">${escapeHtml(item.usability?.status || 'UNRESOLVED')}</span></div><p>${escapeHtml(reasons || item.descriptionZh || '')}</p><small class="muted">${escapeHtml(item.acquisitionMode)}${item.grantSourceName ? ` · ${escapeHtml(item.grantSourceName)}` : ''}${escapeHtml(mastery)}</small></div></article>`;
   }).join('');
 }
 
