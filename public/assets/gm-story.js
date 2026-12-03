@@ -88,6 +88,8 @@ function scenarioHtml(scenario) {
     <div class="panel-heading">
       <div><div class="row-inline"><h3>${escapeHtml(scenario.name)}</h3><span class="status-pill">${escapeHtml(scenario.status)}</span></div><span class="muted">${escapeHtml(scenario.summary || 'No summary')}</span></div>
     </div>
+    <div class="row-inline"><button type="button" class="button button-small" data-story-action="check-readiness" data-scenario-id="${escapeHtml(scenario.id)}">開場準備檢查</button></div>
+    <div data-readiness-result role="status" aria-live="polite"></div>
     <details>
       <summary>Edit Scenario</summary>
       <div class="form-grid compact-grid">
@@ -327,7 +329,21 @@ async function handleStoryClick(event) {
   const action = button.dataset.storyAction;
   button.disabled = true;
   try {
-    if (action === 'add-transition') {
+    if(action==='check-readiness'){
+      const row=button.closest('[data-scenario-row]');
+      const output=$('[data-readiness-result]',row);
+      const result=await api('/api/gm/scenarios/'+encodeURIComponent(button.dataset.scenarioId)+'/readiness');
+      if(!row.isConnected)return;
+      const issueMarkup=i=>`<p class="muted">${escapeHtml(i.severity==='BLOCKER'?'必要修正':'提醒')}：${escapeHtml(i.message)}</p>`;
+      output.innerHTML=`<div class="panel">${result.issues.map(issueMarkup).join('')}
+        ${result.scenes.map(scene=>`<section><strong>${escapeHtml(scene.name)} · ${scene.ready?'地圖條件符合':'需要修正'}</strong>
+        <p class="muted">${escapeHtml(scene.mapName||'未綁定地圖')} · Active Runtime ${scene.activeRuns}</p>
+        ${scene.issues.map(issueMarkup).join('')}</section>`).join('')}
+        <button type="button" class="button button-small" data-readiness-world>前往 World Map／Runtime 配置</button>
+        <p class="muted">此檢查不保證所有劇情或戰鬥規則可執行，不會開啟新場景。</p></div>`;
+      $('[data-readiness-world]',output)?.addEventListener('click',()=>$('#world-map-side-link')?.click());
+      return;
+    } else if (action === 'add-transition') {
       const sceneId = button.dataset.sceneId;
       const container = document.querySelector(`[data-new-transition-definition="${CSS.escape(sceneId)}"]`);
       const body = transitionBodyFromContainer(container, 'new');

@@ -4,7 +4,7 @@ Production source repository for `https://dungeon-and-dragon.lchjames.com`.
 
 Start a hands-on Alpha session: [Player playtest guide](https://dungeon-and-dragon.lchjames.com/playtest/). Players can register and create a Character now; a full Map / Encounter / Combat session requires GM-authored content and setup. The historical live gate below does not certify every subsequent feature or the latest release's complete manual browser flow.
 
-The project is currently in **Alpha Integration / Usability Tuning**. The minimum Character → Scenario → Encounter → Monster/Boss → Combat vertical slice has been exercised successfully against the deployed Cloudflare Worker and production D1 with separate Admin and Player sessions. The production Alpha live gate is therefore **verified**, not pending.
+The project is currently progressing through **Phase 3–5 (human-GM-first gameplay, assisted authoring, campaign workflows)**, building on the verified Alpha integration baseline. This is not a declaration of full roadmap completion. The minimum Character → Scenario → Encounter → Monster/Boss → Combat vertical slice has been exercised successfully against the deployed Cloudflare Worker and production D1 with separate Admin and Player sessions. The production Alpha live gate is therefore **verified**, not pending.
 
 ## Current architecture
 
@@ -22,14 +22,32 @@ Primary routes:
 Current Worker entry from `wrangler.jsonc`:
 
 ```text
-src/hostile-combat-movement-gateway.js
+src/inventory-weapon-gateway.js
 ```
 
-The Worker is intentionally layered. The current outer-to-inner chain includes:
+The Worker is layered. The current outer-to-inner base-worker chain is:
 
 ```text
-hostile-combat-movement-gateway.js
+inventory-weapon-gateway.js
+→ basic-skill-check-gateway.js
+→ opposed-d100-gateway.js
+→ status-effect-gateway.js
+→ currency-exchange-gateway.js
+→ non-damage-effect-settlement-gateway.js
+→ non-damage-status-profile-gateway.js
+→ non-damage-status-application-gateway.js
+→ ability-gateway.js
+→ story-script-gateway.js
+→ runtime-object-gateway.js
+→ runtime-story-lifecycle-gateway.js
+→ runtime-encounter-resolution-gateway.js
+→ runtime-encounter-gateway.js
+→ story-zone-trigger-gateway.js
+→ story-event-gateway.js
+→ runtime-visibility-gateway.js
+→ hostile-combat-movement-gateway.js
 → runtime-door-gateway.js
+→ player-rest.js
 → player-map-gateway.js
 → player-map.js
 → runtime-map.js
@@ -37,23 +55,6 @@ hostile-combat-movement-gateway.js
 → world-map.js
 → player-monster-audit-compat.js
 → admin-gateway.js
-→ admin-auth.js
-→ boss-defeat.js
-→ boss-runtime.js
-→ boss.js
-→ monster-defeat.js
-→ monster-defence.js
-→ monster.js
-→ scenario.js
-→ life-correction.js
-→ player-attack.js
-→ player-combat.js
-→ combat-state.js
-→ gm-provision.js
-→ gm-d1.js
-→ player-skill-allocation.js
-→ player-create.js
-→ worker.js
 ```
 
 Each layer handles scoped routes and delegates unrelated requests down the chain.
@@ -553,3 +554,15 @@ Temporary Alpha GM deterministic runtime seed        removed
 ```
 
 The next work should therefore be chosen from actual Alpha gameplay/usability gaps rather than continuing to treat the core production vertical slice as unverified. Advanced Monster/Boss AI, final balance curves, richer tactical Map UX/rules, economy, loot and Quest automation remain later work unless promoted into the next concrete Alpha slice.
+
+
+### Phase 3–5 progress (not full completion)
+
+- [Free-form actions and human GM decisions](docs/FREE_ACTION_AUTHORITY_ALPHA.md): player declaration/withdrawal/history, GM queue, authoritative D100 and opposed evidence, GM-private story execution links.
+- [GM action assistance](docs/GM_ACTION_GUIDANCE_ALPHA.md): local non-AI hints and opt-in configured AI adapter. Live AI inference is not configured.
+- [Self-created ability concept clarification](docs/AI_ABILITY_AMBIGUITY_CLARIFICATION_ALPHA.md): minimal name/target input, direction preview and GM concept review. Formal numerical proposal/approval and activation remain pending canonical scales.
+- [Ability power reference](docs/ABILITY_POWER_REFERENCE_AUTHORITY_ALPHA.md): abstract rank index and SPECIAL MP comparison anchors, not an effect conversion table.
+- [Player adventure journal](docs/PLAYER_ADVENTURE_JOURNAL_ALPHA.md): owned-character placements, published narratives and actual encounter participation.
+- [Scenario readiness](docs/SCENARIO_READINESS_ALPHA.md): GM preflight map binding, spawn, participant and active-runtime checks.
+
+The historical production Alpha live test remains verified; the newer Status D1 production live-write test still requires its explicit manual safety gate. Local Worker HTTP/SQLite tests and deployment smoke are separate evidence, not substitutes for that live-write gate. Open canonical balance choices remain tracked in [Future Update Backlog](docs/FUTURE_UPDATE_BACKLOG.md).

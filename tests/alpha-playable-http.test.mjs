@@ -212,6 +212,18 @@ async function testComponent(component) {
           VALUES('fixture-position','fixture-map','character','fixture-action',1,2,'local-admin',1,1);
       `);
       await call('/api/gm/story-events?sceneId=fixture-scene',cookie);
+      const readinessPath='/api/gm/scenarios/fixture-scenario/readiness';
+      await call(readinessPath,playerCookie,'GET',undefined,403);
+      const notReady=(await call(readinessPath,cookie)).data.scenes[0];
+      assert.equal(notReady.ready,false);
+      assert(notReady.issues.some(i=>i.code==='MAP_REQUIRED'));
+      sqlite.exec("INSERT INTO scene_map_bindings(scene_id,location_id,map_template_id,created_at,updated_at) VALUES('fixture-scene','fixture-location','fixture-template',1,1)");
+      const ready=(await call(readinessPath,cookie)).data.scenes[0];
+      assert.equal(ready.ready,true);
+      assert(ready.issues.some(i=>i.code==='NO_CHARACTER_SPAWN'));
+      assert(ready.issues.some(i=>i.code==='ACTIVE_RUNTIME'));
+      await call(readinessPath,cookie,'POST',{},405);
+
       sqlite.exec(`INSERT INTO story_events(id,scene_id,name,trigger_type,created_by_user_id,created_at,updated_at)
           VALUES('fixture-event','fixture-scene','Hidden plot event','MANUAL','local-admin',1,1);
       `);

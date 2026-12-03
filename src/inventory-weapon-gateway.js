@@ -1,6 +1,7 @@
 import baseWorker from './basic-skill-check-gateway.js';
 import { handleFreeAction } from './free-action-gateway.js';
 import { handlePlayerJournal } from './player-journal.js';
+import { handleScenarioReadiness } from './scenario-readiness.js';
 import {
   createWeaponDefinition,
   enrichProfilesWithWeaponSource,
@@ -262,6 +263,8 @@ export default {
   async fetch(request, env) {
     const pathname = new URL(request.url).pathname;
     try {
+      const readiness=await handleScenarioReadiness(request,env,{requireGM,json});
+      if(readiness)return readiness;
       const journal=await handlePlayerJournal(request,env,{requireUser,requireCharacter,json});
       if(journal)return journal;
       const freeAction = await handleFreeAction(request, env, { requireUser, requireGM, requireCharacter, assertCharacterUnlocked, readBody, validOrigin, json });
