@@ -266,6 +266,22 @@ async function testComponent(component) {
       assert.equal(gmHistory.find(r=>r.id===b.id).storyLinks.length,1);
       putStory.run('fixture-late-exec','fixture-scene-run','fixture-map','applied',Date.now());
       await call(storyPath,cookie,'POST',{executionId:'fixture-late-exec'},409);
+      const runPath='/api/gm/world/runtime/scenario-runs/fixture-run/close';
+      await call(runPath,playerCookie,'POST',{status:'completed'},403);
+      await call(runPath,cookie,'POST',{status:'completed'},409);
+      await call('/api/gm/world/runtime/maps/fixture-map/close',cookie,'POST',{completeScenarioRun:true},409);
+      await call('/api/gm/world/runtime/maps/fixture-map/close',cookie,'POST',{completeScenarioRun:false});
+      await call(runPath,cookie,'POST',{status:'completed'},409);
+      await call('/api/gm/world/runtime/maps/fixture-other-map/close',cookie,'POST',{completeScenarioRun:false});
+      const closed=(await call(runPath,cookie,'POST',{status:'completed'})).data.scenarioRun;
+      assert.equal(closed.status,'completed');
+      assert.equal((await call(runPath,cookie,'POST',{status:'completed'})).data.alreadyClosed,true);
+      await call(runPath,cookie,'POST',{status:'aborted'},409);
+      await call('/api/gm/world/runtime/scene-runs',cookie,'POST',{sceneId:'fixture-scene',scenarioRunId:'fixture-run'},409);
+      assert.throws(()=>sqlite.exec("INSERT INTO scene_runs(id,scenario_run_id,scene_id,created_at,updated_at) VALUES('race-fixture','fixture-run','fixture-scene',1,1)"),/SCENARIO_RUN_INACTIVE/);
+      const archivedJournal=(await call(journalPath,playerCookie)).data.scenes[0];
+      assert.equal(archivedJournal.scenarioStatus,'completed');
+      assert.equal(archivedJournal.sceneStatus,'completed');
       console.log('Local Worker HTTP/SQLite free-action: passed');
       return;
     }

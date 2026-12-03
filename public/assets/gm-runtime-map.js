@@ -51,6 +51,9 @@ function panelMarkup() {
     </div>
     <div id="runtime-map-status" class="auth-status" hidden role="status" aria-live="polite"></div>
 
+    <section><div class="panel-heading"><h4>冒險執行記錄 / Scenario Runs</h4></div>
+      <p class="muted">可以延續同一冒險，或在所有場景關閉後完成／中止。既有紀錄保留。</p>
+      <div id="runtime-scenario-runs" class="stack-list"></div></section>
     <div class="runtime-map-columns">
       <section>
         <div class="panel-heading"><div><h4>Start Scene Runtime</h4><span class="muted">Requires a Structured Map binding.</span></div></div>
@@ -160,6 +163,7 @@ function ensurePanel() {
   if (!view || $('#runtime-map-panel')) return;
   view.insertAdjacentHTML('beforeend', panelMarkup());
   $('#runtime-map-refresh')?.addEventListener('click', () => loadRuntimeOverview());
+  $('#runtime-scenario-runs')?.addEventListener('click',handleOverviewClick);
   $('#runtime-bound-scenes')?.addEventListener('click', handleOverviewClick);
   $('#runtime-map-list')?.addEventListener('click', handleOverviewClick);
   $('#runtime-map-detail-reload')?.addEventListener('click', () => runtimeDetailState && openRuntimeMap(runtimeDetailState.mapInstance.id));
@@ -204,11 +208,13 @@ function renderBoundScenes() {
   }
   target.innerHTML = scenes.map(scene => {
     const active = runtimeForScene(scene.sceneId).length;
+    const runs=(runtimeOverviewState?.scenarioRuns||[]).filter(r=>r.scenarioId===scene.scenarioId&&r.status==='active');
     return `<article class="stack-item runtime-scene-row">
       <div>
         <div class="row-inline"><strong>${escapeHtml(scene.scenarioName)} → ${escapeHtml(scene.sceneName)}</strong>${active ? `<span class="status-pill">${active} active runtime</span>` : ''}</div>
         <p>${escapeHtml(scene.locationName)} · ${escapeHtml(scene.mapTemplateName)} v${scene.mapVersion} · ${scene.width}×${scene.height}</p>
       </div>
+      <label class="field"><span>Scenario Run</span><select class="input" data-runtime-run-select><option value="">新冒險</option>${runs.map(r=>`<option value="${escapeHtml(r.id)}">${escapeHtml(r.label||r.id)} · ${r.activeSceneCount} active</option>`).join('')}</select></label>
       <button class="button button-small" type="button" data-runtime-action="start" data-scene-id="${escapeHtml(scene.sceneId)}">Start Runtime</button>
     </article>`;
   }).join('');
@@ -230,7 +236,15 @@ function renderRuntimeList() {
   </article>`).join('');
 }
 
+function renderScenarioRuns(){
+  const target=$('#runtime-scenario-runs');
+  const runs=runtimeOverviewState?.scenarioRuns||[];
+  target.innerHTML=runs.length?runs.map(run=>`<article class="stack-item"><div><strong>${escapeHtml(run.scenarioName)} · ${escapeHtml(run.label)}</strong><p>${escapeHtml(run.status)} · ${run.activeSceneCount} active scenes</p></div>
+    ${run.status==='active'?`<div class="row-inline"><button class="button button-small" type="button" data-runtime-action="complete-run" data-run-id="${escapeHtml(run.id)}" ${run.activeSceneCount?'disabled':''}>完成冒險</button>
+    <button class="button button-small button-danger-soft" type="button" data-runtime-action="abort-run" data-run-id="${escapeHtml(run.id)}" ${run.activeSceneCount?'disabled':''}>中止冒險</button></div>`:''}</article>`).join(''):emptyState('尚未有冒險','先選擇場景開啟新冒險。');
+}
 function renderOverview() {
+  renderScenarioRuns();
   renderBoundScenes();
   renderRuntimeList();
 }
@@ -254,12 +268,17 @@ async function handleOverviewClick(event) {
     if (button.dataset.runtimeAction === 'start') {
       const payload = await api('/api/gm/world/runtime/scene-runs', {
         method: 'POST',
-        body: JSON.stringify({ sceneId: button.dataset.sceneId })
+        body: JSON.stringify({ sceneId: button.dataset.sceneId,scenarioRunId:button.closest('.runtime-scene-row')?.querySelector('[data-runtime-run-select]')?.value||'' })
       });
       runtimeDetailState = payload;
       await loadRuntimeOverview({ quiet: true });
       renderDetail();
       toast('Scene Runtime instantiated from Map snapshot.', 'success');
+    } else if(['complete-run','abort-run'].includes(button.dataset.runtimeAction)){
+      const status=button.dataset.runtimeAction==='complete-run'?'completed':'aborted';
+      if(!confirm(status==='completed'?'確認完成此冒險？已結束後不能再開始新場景。':'確認中止此冒險？既有記錄會保留。'))return;
+      await api('/api/gm/world/runtime/scenario-runs/'+encodeURIComponent(button.dataset.runId)+'/close',{method:'POST',body:JSON.stringify({status})});
+      await loadRuntimeOverview({quiet:true});toast('冒險狀態已更新。','success');
     } else if (button.dataset.runtimeAction === 'open') {
       await openRuntimeMap(button.dataset.mapInstanceId);
     }

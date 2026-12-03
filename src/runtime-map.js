@@ -232,6 +232,10 @@ async function ensureRuntimeSchema(request, env) {
         FOREIGN KEY (map_instance_id) REFERENCES runtime_map_instances(id) ON DELETE CASCADE,
         FOREIGN KEY (placed_by_user_id) REFERENCES users(id) ON DELETE RESTRICT
       )`),
+      env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_scene_run_requires_active_scenario
+        BEFORE INSERT ON scene_runs WHEN NEW.status='active' AND NOT EXISTS(
+          SELECT 1 FROM scenario_runs WHERE id=NEW.scenario_run_id AND status='active')
+        BEGIN SELECT RAISE(ABORT,'SCENARIO_RUN_INACTIVE'); END`),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scenario_runs_scenario_status ON scenario_runs(scenario_id, status, updated_at)'),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scene_runs_scenario_run_status ON scene_runs(scenario_run_id, status, updated_at)'),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_scene_runs_scene ON scene_runs(scene_id, status, updated_at)'),
@@ -724,6 +728,28 @@ async function mutatePosition(request, env, mapInstanceId, entityTypeRaw, entity
   });
 }
 
+async function closeScenarioRun(request,env,runId){
+  if(request.method!=='POST')return apiError('Method not allowed.',405,'METHOD_NOT_ALLOWED');
+  if(!validOrigin(request))return apiError('來源驗證失敗。',403,'ORIGIN_REJECTED');
+  await requireGM(request,env);
+  await ensureRuntimeSchema(request,env);
+  const body=await readBody(request);
+  const status=body?.status;
+  if(!['completed','aborted'].includes(status))return apiError('請明確選擇完成或中止。',400,'SCENARIO_RUN_STATUS_INVALID');
+  const load=()=>env.DB.prepare('SELECT id,scenario_id,label,status,completed_at FROM scenario_runs WHERE id=?').bind(runId).first();
+  let run=await load();
+  if(!run)return apiError('找不到 Scenario Run。',404,'SCENARIO_RUN_NOT_FOUND');
+  if(run.status===status)return json({ok:true,alreadyClosed:true,scenarioRun:{id:run.id,status:run.status,completedAt:run.completed_at}});
+  if(run.status!=='active')return apiError('Scenario Run 已結束。',409,'SCENARIO_RUN_ALREADY_CLOSED');
+  const now=Date.now();
+  await env.DB.prepare(`UPDATE scenario_runs SET status=?,updated_at=?,completed_at=? WHERE id=? AND status='active'
+    AND NOT EXISTS(SELECT 1 FROM scene_runs WHERE scenario_run_id=? AND status='active')
+    AND NOT EXISTS(SELECT 1 FROM runtime_map_instances WHERE scenario_run_id=? AND status='active')`).bind(status,now,now,runId,runId,runId).run();
+  run=await load();
+  if(run.status!==status)return apiError('請先結束此冒險的所有 Scene Runtime。',409,'SCENARIO_RUN_ACTIVE_SCENES');
+  return json({ok:true,scenarioRun:{id:run.id,status:run.status,completedAt:run.completed_at}});
+}
+
 async function closeRuntimeMap(request, env, mapInstanceId) {
   if (request.method !== 'POST') return apiError('Method not allowed.', 405, 'METHOD_NOT_ALLOWED');
   if (!validOrigin(request)) return apiError('來源驗證失敗。', 403, 'ORIGIN_REJECTED');
@@ -733,13 +759,17 @@ async function closeRuntimeMap(request, env, mapInstanceId) {
   if (!mapRow) return apiError('Runtime Map 不存在。', 404, 'RUNTIME_MAP_NOT_FOUND');
   if (mapRow.status === 'closed') return json({ ok: true, alreadyClosed: true, mapInstance: mapInstancePayload(mapRow) });
   const body = await readBody(request);
+  if(body.completeScenarioRun===true){
+    const other=await env.DB.prepare("SELECT id FROM scene_runs WHERE scenario_run_id=? AND id<>? AND status='active' LIMIT 1").bind(mapRow.scenario_run_id,mapRow.scene_run_id).first();
+    if(other)return apiError('其他 Scene Runtime 尚未結束。',409,'SCENARIO_RUN_ACTIVE_SCENES');
+  }
   const now = Date.now();
   const statements = [
     env.DB.prepare(`UPDATE runtime_map_instances SET status = 'closed', updated_at = ?, closed_at = ? WHERE id = ?`).bind(now, now, mapInstanceId),
     env.DB.prepare(`UPDATE scene_runs SET status = 'completed', updated_at = ?, completed_at = ? WHERE id = ?`).bind(now, now, mapRow.scene_run_id)
   ];
   if (body.completeScenarioRun === true) {
-    statements.push(env.DB.prepare(`UPDATE scenario_runs SET status = 'completed', updated_at = ?, completed_at = ? WHERE id = ?`).bind(now, now, mapRow.scenario_run_id));
+    statements.push(env.DB.prepare(`UPDATE scenario_runs SET status = 'completed', updated_at = ?, completed_at = ? WHERE id = ? AND status='active' AND NOT EXISTS(SELECT 1 FROM scene_runs WHERE scenario_run_id=? AND status='active') AND NOT EXISTS(SELECT 1 FROM runtime_map_instances WHERE scenario_run_id=? AND status='active')`).bind(now, now, mapRow.scenario_run_id,mapRow.scenario_run_id,mapRow.scenario_run_id));
   }
   await env.DB.batch(statements);
   const refreshed = await loadMapRow(env, mapInstanceId);
@@ -753,6 +783,8 @@ export default {
       if (pathname === '/api/gm/world/runtime') return await runtimeOverview(request, env);
       if (pathname === '/api/gm/world/runtime/scene-runs') return await startSceneRuntime(request, env);
 
+      const runClose=pathname.match(/^\/api\/gm\/world\/runtime\/scenario-runs\/([^/]+)\/close$/);
+      if(runClose)return await closeScenarioRun(request,env,decodeURIComponent(runClose[1]));
       const detailMatch = pathname.match(/^\/api\/gm\/world\/runtime\/maps\/([^/]+)$/);
       if (detailMatch) return await runtimeMapDetail(request, env, decodeURIComponent(detailMatch[1]));
 
@@ -777,6 +809,7 @@ export default {
         name: error?.name || 'Error',
         message: String(error?.message || error)
       });
+      if (String(error?.message||'').includes('SCENARIO_RUN_INACTIVE')) return apiError('Scenario Run 已結束。',409,'SCENARIO_RUN_INVALID');
       if (error?.status) return apiError(error.message || 'Runtime Map request failed.', error.status, error.code || 'RUNTIME_MAP_ERROR');
       if (String(error?.message || '').includes('D1 binding DB is unavailable')) {
         return apiError('資料庫尚未完成配置。', 503, 'DATABASE_UNAVAILABLE');
