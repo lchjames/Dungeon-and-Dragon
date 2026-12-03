@@ -1,5 +1,6 @@
 import baseWorker from './basic-skill-check-gateway.js';
 import { handleFreeAction } from './free-action-gateway.js';
+import { handlePlayerJournal } from './player-journal.js';
 import {
   createWeaponDefinition,
   enrichProfilesWithWeaponSource,
@@ -261,6 +262,8 @@ export default {
   async fetch(request, env) {
     const pathname = new URL(request.url).pathname;
     try {
+      const journal=await handlePlayerJournal(request,env,{requireUser,requireCharacter,json});
+      if(journal)return journal;
       const freeAction = await handleFreeAction(request, env, { requireUser, requireGM, requireCharacter, assertCharacterUnlocked, readBody, validOrigin, json });
       if (freeAction) return freeAction;
       const gmItems = pathname.match(/^\/api\/gm\/items(?:\/([^/]+))?$/);

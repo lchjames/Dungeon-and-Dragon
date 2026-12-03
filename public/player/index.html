@@ -14,6 +14,7 @@
   <script type="module" src="/assets/player-combat.js"></script>
   <script type="module" src="/assets/free-actions.js"></script>
   <script type="module" src="/assets/ability-concepts.js"></script>
+  <script type="module" src="/assets/player-journal.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -109,6 +110,7 @@
           <button class="tab" type="button" data-tab="inventory">Inventory</button>
           <button class="tab" type="button" data-tab="abilities">Abilities</button>
           <button class="tab" type="button" data-tab="notes">Notes</button>
+          <button class="tab" type="button" data-tab="journal">冒險記錄</button>
         </nav>
 
         <div id="tab-overview" class="tab-panel">
@@ -127,6 +129,7 @@
           <label class="field"><span>目標模式</span><select class="input" name="targetPattern"><option value="SELF">自身</option><option value="SINGLE">單體</option><option value="MULTI_TARGET">多目標</option><option value="AREA">範圍</option><option value="LINE">直線</option><option value="CONE">錐形</option></select></label>
           <button type="submit" class="button">預覽概念方向</button></form><div data-concept-choices></div>
           <div data-concept-status role="status" aria-live="polite"></div><div data-concept-list class="stack-list"></div></section></div>
+        <div id="tab-journal" class="tab-panel hidden"><section id="player-journal" class="panel"><div class="panel-heading"><h3>冒險記錄</h3><button type="button" class="button button-small" data-journal-refresh>更新</button></div><p class="muted">已參與的場景、公開劇情與本角色遭遇進度。</p><div data-journal-status role="status" aria-live="polite"></div><div data-journal-list class="stack-list"></div></section></div>
         <div id="tab-notes" class="tab-panel hidden"><section class="panel"><div class="panel-heading"><h3>Player Notes</h3><span class="muted">Saved to D1</span></div><textarea id="character-notes" class="textarea notes-area" placeholder="Session notes, plans, reminders…"></textarea><div class="form-actions"><button id="save-notes" class="button" type="button">Save notes</button></div></section></div>
       </section>
     </section>

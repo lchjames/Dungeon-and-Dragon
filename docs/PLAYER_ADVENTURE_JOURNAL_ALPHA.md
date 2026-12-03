@@ -1,0 +1,5 @@
+# Phase 5: Player adventure journal
+
+Player Workspace → select owned character → 冒險記錄. The read-only D1 projection shows up to 50 retained scene placements, scenario/scene/map display names, authoritative scene and scenario lifecycle status, and explicitly published story narratives occurring since that character joined. The character owner can see only its own placements, not unvisited scenes in the same scenario. The journal shows counts of active/resolved encounters for which the character is an actual runtime participant, not planned, skipped, private definitions, enemy details or flags. It does not expose story event IDs, GM notes or effects. Closed scene placements retained by scene transition remain visible. Explicit GM removal of the placement also removes the scene from this projection; it is not a new immutable attendance system. The projection is bounded (up to 30 latest narratives per scene, total 300 per 20-scene chunk).
+
+This is the first Phase 5 player-facing progression slice, not full campaign management. Current map controls, notes, equipment and character progression remain unchanged.
