@@ -125,6 +125,16 @@ async function testComponent(component) {
       await call('/api/gm/free-actions',playerCookie,'GET',undefined,403);
       const body={declaration:'Inspect the ancient door',clientRequestId:'fixture-key-1',context:{fake:true}};
       const a=(await call(path,playerCookie,'POST',body,201)).data.action;
+      const guidancePath='/api/gm/free-actions/'+a.id+'/guidance';
+      await call(guidancePath,playerCookie,'GET',undefined,403);
+      const guidance=(await call(guidancePath,cookie)).data;
+      assert.equal(guidance.guidance.source,'LOCAL_RULE_HINTS');
+      assert.equal(guidance.guidance.skills[0].key,'investigation');
+      assert.equal(guidance.aiAvailable,false);
+      await call(guidancePath,cookie,'POST',{useAI:false},400);
+      const fallback=(await call(guidancePath,cookie,'POST',{useAI:true})).data;
+      assert.equal(fallback.fallbackReason,'AI_NOT_CONFIGURED');
+      assert.equal((await call(path,playerCookie)).data.actions[0].status,'PENDING');
       const duplicate=(await call(path,playerCookie,'POST',body,201)).data.action;
       assert.equal(duplicate.id,a.id);
       await call(path,playerCookie,'POST',{...body,declaration:'Different'},409);

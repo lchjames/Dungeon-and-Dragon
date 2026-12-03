@@ -49,6 +49,22 @@ async function refresh() {
       }
       for(const check of action.checks||[])item.append(el('p',checkText(check)));
       if(gm && action.status==='PENDING'){
+        const guide=el('button','GM 裁決輔助');guide.type='button';guide.className='button button-small';
+        const guidanceBox=el('div');guidanceBox.setAttribute('aria-live','polite');
+        const routeLabels={BASIC_SKILL:'基本技能檢定',OPPOSED_D100:'對抗 D100',STORY:'劇情／物件',EXISTING_COMBAT_OR_ABILITY:'現有戰鬥／能力工具',NARRATIVE_ONLY:'純敘事',CLARIFY:'先澄清'};
+        function renderGuidance(data){
+          const g=data.guidance;
+          guidanceBox.replaceChildren(el('strong',(g.source==='AI_ADVISORY'?'AI 候選建議':'本地規則提示（非 AI）')+' · '+routeLabels[g.route]),el('p',g.interpretation),
+            el('p','候選技能：'+(g.skills.map(x=>x.label).join('、')||'由 GM 決定')), ...g.questions.map(q=>el('p','• '+q)),el('p',g.review));
+          if(data.fallbackReason)guidanceBox.append(el('p','AI 未能提供有效建議，已保留本地提示。'));
+          if(data.aiAvailable&&g.source!=='AI_ADVISORY'){
+            const ai=el('button','使用已啟用 AI 解讀');ai.type='button';ai.className='button button-small';
+            ai.onclick=async()=>{ai.disabled=true;try{renderGuidance(await api('/api/gm/free-actions/'+encodeURIComponent(action.id)+'/guidance','POST',{useAI:true}));}catch(e){status.textContent=e.message;ai.disabled=false;}};
+            guidanceBox.append(el('p','按此只會傳送玩家的行動描述予已設定的模型，不會執行裁決。'),ai);
+          }else if(!data.aiAvailable)guidanceBox.append(el('p','AI 未啟用，真人 GM 可繼續使用本地提示。'));
+        }
+        guide.onclick=async()=>{guide.disabled=true;try{renderGuidance(await api('/api/gm/free-actions/'+encodeURIComponent(action.id)+'/guidance'));}catch(e){status.textContent=e.message;}finally{guide.disabled=false;}};
+        item.append(guide,guidanceBox);
         const load=el('button','連結正式技能檢定');load.type='button';load.className='button button-small';
         load.onclick=async()=>{
           load.disabled=true;

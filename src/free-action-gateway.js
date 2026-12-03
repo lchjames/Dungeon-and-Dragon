@@ -1,3 +1,4 @@
+import { getActionGuidance } from './gm-action-guidance.js';
 import { ensureOpposedD100Authority } from './opposed-d100-authority.js';
 const schema = "CREATE TABLE IF NOT EXISTS free_action_requests (\n  id TEXT PRIMARY KEY,\n  character_id TEXT NOT NULL REFERENCES characters(id),\n  owner_user_id TEXT NOT NULL REFERENCES users(id),\n  client_request_id TEXT NOT NULL,\n  declaration TEXT NOT NULL,\n  context_json TEXT NOT NULL DEFAULT 'null',\n  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','RESOLVED','REJECTED','CANCELLED')),\n  narrative TEXT NOT NULL DEFAULT '',\n  created_at INTEGER NOT NULL,\n  decided_at INTEGER,\n  decided_by_user_id TEXT REFERENCES users(id),\n  UNIQUE(character_id,client_request_id)\n);\nCREATE INDEX IF NOT EXISTS idx_free_action_queue ON free_action_requests(status,created_at);".split(";").map(s => s.trim()).filter(Boolean);
 async function ensure(env) {
@@ -57,7 +58,7 @@ async function mapContext(env, id) {
 export async function handleFreeAction(request, env, helpers) {
   const path = new URL(request.url).pathname;
   const player = path.match(/^\/api\/player\/characters\/([^/]+)\/free-actions(?:\/([^/]+))?$/);
-  const gm = path.match(/^\/api\/gm\/free-actions(?:\/([^/]+)(?:\/(?:skill-checks|story-executions))?)?$/);
+  const gm = path.match(/^\/api\/gm\/free-actions(?:\/([^/]+)(?:\/(?:skill-checks|story-executions|guidance))?)?$/);
   if (!player && !gm) return null;
   const { requireUser, requireGM, requireCharacter, assertCharacterUnlocked, readBody, validOrigin, json } = helpers;
   const user = gm ? await requireGM(request, env) : await requireUser(request, env);
@@ -104,6 +105,16 @@ export async function handleFreeAction(request, env, helpers) {
     }
     if (!row || row.declaration !== declaration) fail('Request ID 已用於另一個行動。',409);
     return json({ok:true,action:await view(env,row,false)},201);
+  }
+  if(gm && id && path.endsWith('/guidance')){
+    const row=await env.DB.prepare(base+' WHERE a.id=?').bind(id).first();
+    if(!row)fail('找不到行動。',404);
+    if(row.status!=='PENDING')fail('只可輔助待處理行動。',409);
+    if(request.method==='GET')return json({ok:true,...await getActionGuidance(env,row.declaration)});
+    if(request.method!=='POST')fail('不支援此方法。',405);
+    const body=await readBody(request);
+    if(body?.useAI!==true)fail('AI 解讀需要 GM 明確選擇。');
+    return json({ok:true,...await getActionGuidance(env,row.declaration,{useAI:true})});
   }
   if(gm && id && path.endsWith('/story-executions')){
     const row=await env.DB.prepare(base+' WHERE a.id=?').bind(id).first();

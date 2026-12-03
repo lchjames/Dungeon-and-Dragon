@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import { aiAvailable, getActionGuidance, localGuidance, validateModelGuidance } from '../src/gm-action-guidance.js';
+assert.equal(localGuidance('我想潛行和觀察').route,'BASIC_SKILL');
+assert.deepEqual(localGuidance('我想潛行和觀察').skills.map(s=>s.key),['perception','stealth']);
+assert.equal(localGuidance('I do something').route,'CLARIFY');
+let calls=0;
+const env={DND_GM_AI_ENABLED:'true',DND_GM_AI_MODEL:'configured-test-model', AI:{async run(model,options){
+  calls++;assert.equal(model,'configured-test-model');assert.equal(JSON.parse(options.messages[1].content).playerDeclaration,'Inspect the door');
+  return {response:JSON.stringify({route:'BASIC_SKILL',interpretation:'檢查門',skillKeys:['investigation','invalid','investigation'],questions:['是否有時間壓力？'],worldMutation:'ignored'})};
+}}};
+assert(aiAvailable(env));
+assert.equal((await getActionGuidance(env,'Inspect the door')).guidance.source,'LOCAL_RULE_HINTS');
+assert.equal(calls,0);
+const result=await getActionGuidance(env,'Inspect the door',{useAI:true});
+assert.equal(calls,1);assert.equal(result.guidance.source,'AI_ADVISORY');
+assert.equal(result.guidance.worldMutation,undefined);assert.deepEqual(result.guidance.skills.map(s=>s.key),['investigation']);
+assert.throws(()=>validateModelGuidance('{"route":"AUTOMATIC_DAMAGE"}'));
+const disabled=await getActionGuidance({...env,DND_GM_AI_ENABLED:'false'},'Inspect the door',{useAI:true});
+assert.equal(disabled.fallbackReason,'AI_NOT_CONFIGURED');assert.equal(calls,1);
+const bad=await getActionGuidance({...env,AI:{run:async()=>({response:'invalid'})}},'Inspect the door',{useAI:true});
+assert.equal(bad.fallbackReason,'AI_UNAVAILABLE_OR_INVALID');assert.equal(bad.guidance.source,'LOCAL_RULE_HINTS');
+console.log('GM advisory guidance boundaries passed.');
