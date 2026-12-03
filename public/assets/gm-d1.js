@@ -2,6 +2,26 @@ import { $, $$, escapeHtml, formatDate, toast, bindThemeToggle, emptyState } fro
 
 let bootstrap = null;
 let selectedCharacter = null;
+let selectedCharacterId = '';
+let characterVersion = 0;
+let mutationPending = false;
+
+function isSelected(id, version) {
+  return selectedCharacterId === id && characterVersion === version;
+}
+
+function syncCharacterControls() {
+  const disabled = !selectedCharacter || mutationPending;
+  $$('[data-exp-mode], [data-gm-resource-save]').forEach(button => { button.disabled = disabled; });
+}
+
+function closeCharacter() {
+  ++characterVersion;
+  selectedCharacterId = '';
+  renderCharacterDetail(null);
+  syncCharacterControls();
+}
+
 let currentView = 'dashboard';
 
 const viewTitles = {
@@ -202,57 +222,85 @@ function renderCharacterDetail(character) {
     : '<p class="muted">No Canonical Skills initialized.</p>';
 
   if (currentView === 'characters') renderCharacters();
+  syncCharacterControls();
 }
 
-async function openCharacter(id) {
+async function loadCharacter(id, version) {
   try {
     const payload = await api(`/api/gm/characters/${encodeURIComponent(id)}`);
+    if (!isSelected(id, version)) return;
     renderCharacterDetail(payload.character);
     $('#gm-character-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
+    if (!isSelected(id, version)) return;
+    renderCharacterDetail(null);
     toast(error.message, 'error');
   }
 }
 
+async function openCharacter(id) {
+  const version = ++characterVersion;
+  selectedCharacterId = id;
+  renderCharacterDetail(null);
+  syncCharacterControls();
+  return loadCharacter(id, version);
+}
+
 async function updateExp(mode) {
-  if (!selectedCharacter) return;
+  if (!selectedCharacter || mutationPending) return;
+  const id = selectedCharacter.id;
+  const version = characterVersion;
   const input = $('#gm-exp-value');
   const value = Number(input.value);
-  if (!Number.isInteger(value)) return toast('Enter an integer EXP value.', 'error');
+  if (!input.value.trim() || !Number.isInteger(value)) return toast('Enter an integer EXP value.', 'error');
   if (mode === 'set' && value < 1) return toast('EXP cannot be below 1.', 'error');
 
-  const buttons = $$('[data-exp-mode]');
-  buttons.forEach(button => { button.disabled = true; });
+  mutationPending = true;
+  syncCharacterControls();
   try {
-    const payload = await api(`/api/gm/characters/${encodeURIComponent(selectedCharacter.id)}/exp`, {
+    const payload = await api(`/api/gm/characters/${encodeURIComponent(id)}/exp`, {
       method: 'PATCH',
       body: JSON.stringify({ mode, value })
     });
-    renderCharacterDetail(payload.character);
+    if (isSelected(id, version)) renderCharacterDetail(payload.character);
     await refreshBootstrap(false);
-    toast(payload.resourcesRecalculated ? 'EXP updated; Level and HP/MP recalculated.' : 'EXP updated; resource recalculation skipped because required Attributes are missing.', 'success');
+    if (isSelected(id, version)) toast(payload.resourcesRecalculated ? 'EXP updated; Level and HP/MP recalculated.' : 'EXP updated; resource recalculation skipped because required Attributes are missing.', 'success');
   } catch (error) {
-    toast(error.message, 'error');
+    if (isSelected(id, version)) {
+      await loadCharacter(id, version);
+      if (isSelected(id, version)) toast(error.message, 'error');
+    }
   } finally {
-    buttons.forEach(button => { button.disabled = false; });
+    mutationPending = false;
+    syncCharacterControls();
   }
 }
 
 async function correctResource(key) {
-  if (!selectedCharacter) return;
+  if (!selectedCharacter || mutationPending) return;
+  const id = selectedCharacter.id;
+  const version = characterVersion;
   const input = $(`[data-gm-resource-current="${CSS.escape(key)}"]`);
   const current = Number(input?.value);
-  if (!Number.isInteger(current) || current < 0) return toast('Current HP / MP must be a non-negative integer.', 'error');
+  if (!input?.value.trim() || !Number.isInteger(current) || current < 0) return toast('Current HP / MP must be a non-negative integer.', 'error');
 
+  mutationPending = true;
+  syncCharacterControls();
   try {
-    await api(`/api/gm/characters/${encodeURIComponent(selectedCharacter.id)}/resources/${encodeURIComponent(key)}`, {
+    await api(`/api/gm/characters/${encodeURIComponent(id)}/resources/${encodeURIComponent(key)}`, {
       method: 'PATCH',
       body: JSON.stringify({ current })
     });
-    await openCharacter(selectedCharacter.id);
-    toast(`${key} corrected.`, 'success');
+    if (isSelected(id, version)) await loadCharacter(id, version);
+    if (isSelected(id, version)) toast(`${key} corrected.`, 'success');
   } catch (error) {
-    toast(error.message, 'error');
+    if (isSelected(id, version)) {
+      await loadCharacter(id, version);
+      if (isSelected(id, version)) toast(error.message, 'error');
+    }
+  } finally {
+    mutationPending = false;
+    syncCharacterControls();
   }
 }
 
@@ -288,7 +336,7 @@ $('#character-search')?.addEventListener('input', renderCharacters);
 $('#character-owner-filter')?.addEventListener('change', renderCharacters);
 $('#character-status-filter')?.addEventListener('change', renderCharacters);
 $$('[data-exp-mode]').forEach(button => button.addEventListener('click', () => updateExp(button.dataset.expMode)));
-$('#close-gm-character')?.addEventListener('click', () => renderCharacterDetail(null));
+$('#close-gm-character')?.addEventListener('click', closeCharacter);
 $('#gm-logout')?.addEventListener('click', async () => {
   try {
     await api('/api/admin/auth/logout', { method: 'POST', body: JSON.stringify({}) });

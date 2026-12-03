@@ -11,7 +11,24 @@ import './gm-bosses.js';
 import { $, escapeHtml, toast } from './common.js';
 
 let selectedCharacterId = '';
-let characterLocked = false;
+let characterLocked = true;
+let selectionVersion = 0;
+let readVersion = 0;
+let mutationPending = false;
+
+function syncControls() {
+  const disabled = !selectedCharacterId || characterLocked || mutationPending;
+  const create = $('#gm-create-attack-profile');
+  if (create) create.disabled = disabled;
+  document.querySelectorAll('[data-profile-save], [data-profile-toggle]').forEach(button => {
+    button.disabled = disabled;
+  });
+}
+
+function isSelection(id, version) {
+  return selectedCharacterId === id && selectionVersion === version;
+}
+
 
 async function api(url, options = {}) {
   const response = await fetch(url, {
@@ -73,17 +90,25 @@ function renderProfiles(profiles = []) {
 }
 
 async function loadProfiles() {
-  if (!selectedCharacterId) return renderProfiles([]);
+  const id = selectedCharacterId;
+  const version = selectionVersion;
+  const request = ++readVersion;
+  if (!id) return;
+  characterLocked = true;
+  syncControls();
   setStatus('Loading Attack Profiles…');
   try {
-    const payload = await api(`/api/gm/characters/${encodeURIComponent(selectedCharacterId)}/attack-profiles`);
+    const payload = await api(`/api/gm/characters/${encodeURIComponent(id)}/attack-profiles`);
+    if (!isSelection(id, version) || request !== readVersion) return;
     characterLocked = Boolean(payload.life?.characterLocked);
     renderProfiles(payload.profiles || []);
-    const create = $('#gm-create-attack-profile');
-    if (create) create.disabled = characterLocked;
     setStatus(characterLocked ? 'Character is DEAD and locked. Profiles are read-only.' : '', characterLocked ? 'error' : '');
   } catch (error) {
+    if (!isSelection(id, version) || request !== readVersion) return;
+    renderProfiles([]);
     setStatus(error.message, 'error');
+  } finally {
+    if (isSelection(id, version) && request === readVersion) syncControls();
   }
 }
 
@@ -98,23 +123,34 @@ function newProfilePayload() {
   };
 }
 
-async function createProfile() {
-  if (!selectedCharacterId || characterLocked) return;
-  const button = $('#gm-create-attack-profile');
-  if (button) button.disabled = true;
+async function mutateProfile(path, method, body, success, clearName = false) {
+  if (!selectedCharacterId || characterLocked || mutationPending) return;
+  const id = selectedCharacterId;
+  const version = selectionVersion;
+  const name = $('#gm-attack-name')?.value;
+  mutationPending = true;
+  syncControls();
   try {
-    await api(`/api/gm/characters/${encodeURIComponent(selectedCharacterId)}/attack-profiles`, {
-      method: 'POST',
-      body: JSON.stringify(newProfilePayload())
+    await api(`/api/gm/characters/${encodeURIComponent(id)}/attack-profiles${path}`, {
+      method,
+      body: JSON.stringify(body)
     });
-    $('#gm-attack-name').value = '';
+    if (!isSelection(id, version)) return;
+    if (clearName && $('#gm-attack-name')?.value === name) $('#gm-attack-name').value = '';
     await loadProfiles();
-    toast('Attack Profile created.', 'success');
+    if (isSelection(id, version)) toast(success, 'success');
   } catch (error) {
-    toast(error.message, 'error');
+    if (!isSelection(id, version)) return;
+    await loadProfiles();
+    if (isSelection(id, version)) toast(error.message, 'error');
   } finally {
-    if (button) button.disabled = characterLocked;
+    mutationPending = false;
+    syncControls();
   }
+}
+
+async function createProfile() {
+  return mutateProfile('', 'POST', newProfilePayload(), 'Attack Profile created.', true);
 }
 
 function rowPayload(row) {
@@ -129,35 +165,32 @@ function rowPayload(row) {
 }
 
 async function saveProfile(profileId, extra = {}) {
-  if (!selectedCharacterId || characterLocked) return;
+  if (!selectedCharacterId || characterLocked || mutationPending) return;
   const row = document.querySelector(`[data-profile-row="${CSS.escape(profileId)}"]`);
   if (!row) return;
-  try {
-    await api(`/api/gm/characters/${encodeURIComponent(selectedCharacterId)}/attack-profiles/${encodeURIComponent(profileId)}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ ...rowPayload(row), ...extra })
-    });
-    await loadProfiles();
-    toast('Attack Profile updated.', 'success');
-  } catch (error) {
-    toast(error.message, 'error');
-  }
+  return mutateProfile(`/${encodeURIComponent(profileId)}`, 'PATCH',
+    { ...rowPayload(row), ...extra }, 'Attack Profile updated.');
+}
+
+function selectCharacter(id) {
+  ++selectionVersion;
+  selectedCharacterId = id;
+  characterLocked = true;
+  renderProfiles([]);
+  syncControls();
+  setStatus('');
+  if (id) return loadProfiles();
 }
 
 document.addEventListener('click', event => {
   const openButton = event.target.closest?.('[data-open-character]');
   if (openButton) {
-    selectedCharacterId = openButton.dataset.openCharacter || '';
-    characterLocked = false;
-    queueMicrotask(loadProfiles);
+    selectCharacter(openButton.dataset.openCharacter || '');
     return;
   }
 
   if (event.target.closest?.('#close-gm-character')) {
-    selectedCharacterId = '';
-    characterLocked = false;
-    renderProfiles([]);
-    setStatus('');
+    selectCharacter('');
     return;
   }
 
