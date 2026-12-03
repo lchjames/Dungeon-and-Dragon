@@ -1,3 +1,4 @@
+import { ensureRuntimeSchema } from './runtime-map.js';
 import { normalizeStoryTrigger } from './story-event-rules.js';
 import {
   ensureRuntimeEncounterSchema,
@@ -29,6 +30,7 @@ function cleanError(error) {
 }
 
 export async function ensureRuntimeStoryLifecycleAuthoritySchema(env) {
+  await ensureRuntimeSchema(env);
   await ensureRuntimeEncounterSchema(env);
   await ensureRuntimeEncounterResolutionSchema(env);
   if (!authoritySchemaPromise) {

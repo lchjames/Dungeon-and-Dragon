@@ -100,7 +100,7 @@ function checkedConfig(value) {
   return value;
 }
 
-async function ensureWorldMapSchema(env) {
+export async function ensureWorldMapSchema(env) {
   if (!env.DB) throw new Error('D1 binding DB is unavailable.');
   if (!worldMapSchemaPromise) {
     worldMapSchemaPromise = env.DB.batch([

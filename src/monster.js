@@ -103,7 +103,7 @@ function parseJson(value, fallback) {
   }
 }
 
-async function ensureMonsterSchema(env) {
+export async function ensureMonsterSchema(env) {
   if (!env.DB) throw new Error('D1 binding DB is unavailable.');
   if (!monsterSchemaPromise) {
     monsterSchemaPromise = env.DB.batch([

@@ -1,4 +1,5 @@
 import baseWorker from './life-correction.js';
+import { ensureCombatSchema } from './combat-state.js';
 
 const GM_ROLES = new Set(['gm', 'admin']);
 const SCENARIO_STATUSES = new Set(['active', 'completed', 'archived']);
@@ -81,8 +82,9 @@ function checkedStatus(value, allowed, fallback) {
   return status;
 }
 
-async function ensureStorySchema(env) {
+export async function ensureStorySchema(env) {
   if (!env.DB) throw new Error('D1 binding DB is unavailable.');
+  await ensureCombatSchema(env);
   if (!storySchemaPromise) {
     storySchemaPromise = env.DB.batch([
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS scenarios (

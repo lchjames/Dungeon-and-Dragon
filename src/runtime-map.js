@@ -1,11 +1,14 @@
 import baseWorker from './world-map-editor.js';
+import { ensureWorldMapSchema } from './world-map.js';
+import { ensureStorySchema } from './scenario.js';
+import { ensureMonsterSchema } from './monster.js';
+import { ensureBossSchema } from './boss.js';
 
 const GM_ROLES = new Set(['gm', 'admin']);
 const ENTITY_TYPES = new Set(['character', 'monster_instance', 'boss_instance']);
 const VISIBILITY_MODES = new Set(['default', 'visible', 'hidden']);
 const DOOR_STATES = new Set(['open', 'closed', 'locked', 'broken']);
 let runtimeSchemaPromise = null;
-let worldSchemaReady = false;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -85,29 +88,14 @@ function safeObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
-async function ensureWorldSchema(request, env) {
-  if (worldSchemaReady) return;
-  const internal = new Request(new URL('/api/gm/world-maps', request.url), {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json',
-      Cookie: request.headers.get('Cookie') || ''
-    }
-  });
-  const response = await baseWorker.fetch(internal, env);
-  if (!response.ok) {
-    const payload = await response.json().catch(() => null);
-    throw Object.assign(new Error(payload?.error?.message || 'World Map schema unavailable.'), {
-      status: response.status,
-      code: payload?.error?.code || 'WORLD_MAP_SCHEMA_UNAVAILABLE'
-    });
-  }
-  worldSchemaReady = true;
-}
-
-async function ensureRuntimeSchema(request, env) {
+// Initialize canonical parent tables directly; no authenticated warm-up HTTP
+// request or duplicated migration SQL is required. Callers retain their own auth.
+export async function ensureRuntimeSchema(env) {
   if (!env.DB) throw new Error('D1 binding DB is unavailable.');
-  await ensureWorldSchema(request, env);
+  await ensureStorySchema(env);
+  await ensureWorldMapSchema(env);
+  await ensureMonsterSchema(env);
+  await ensureBossSchema(env);
   if (!runtimeSchemaPromise) {
     runtimeSchemaPromise = env.DB.batch([
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS scenario_runs (
@@ -283,7 +271,7 @@ function mapInstancePayload(row) {
 async function runtimeOverview(request, env) {
   if (request.method !== 'GET') return apiError('Method not allowed.', 405, 'METHOD_NOT_ALLOWED');
   await requireGM(request, env);
-  await ensureRuntimeSchema(request, env);
+  await ensureRuntimeSchema(env);
 
   const [boundScenes, mapInstances, scenarioRuns] = await Promise.all([
     env.DB.prepare(`
@@ -388,7 +376,7 @@ async function startSceneRuntime(request, env) {
   if (request.method !== 'POST') return apiError('Method not allowed.', 405, 'METHOD_NOT_ALLOWED');
   if (!validOrigin(request)) return apiError('來源驗證失敗。', 403, 'ORIGIN_REJECTED');
   const user = await requireGM(request, env);
-  await ensureRuntimeSchema(request, env);
+  await ensureRuntimeSchema(env);
   const body = await readBody(request);
   const sceneId = cleanText(body.sceneId, 120);
   if (!sceneId) return apiError('Scene 必須選擇。', 400, 'VALIDATION_ERROR');
@@ -543,7 +531,7 @@ async function availableEntities(env, sceneId) {
 async function runtimeMapDetail(request, env, mapInstanceId, status = 200) {
   if (request.method !== 'GET' && status === 200) return apiError('Method not allowed.', 405, 'METHOD_NOT_ALLOWED');
   await requireGM(request, env);
-  await ensureRuntimeSchema(request, env);
+  await ensureRuntimeSchema(env);
   const mapRow = await loadMapRow(env, mapInstanceId);
   if (!mapRow) return apiError('Runtime Map 不存在。', 404, 'RUNTIME_MAP_NOT_FOUND');
 
@@ -655,7 +643,7 @@ async function mutatePosition(request, env, mapInstanceId, entityTypeRaw, entity
   if (!['PUT', 'DELETE'].includes(request.method)) return apiError('Method not allowed.', 405, 'METHOD_NOT_ALLOWED');
   if (!validOrigin(request)) return apiError('來源驗證失敗。', 403, 'ORIGIN_REJECTED');
   const user = await requireGM(request, env);
-  await ensureRuntimeSchema(request, env);
+  await ensureRuntimeSchema(env);
   const entityType = String(entityTypeRaw || '').toLowerCase();
   const entityId = cleanText(entityIdRaw, 160);
   if (!ENTITY_TYPES.has(entityType) || !entityId) return apiError('Entity Type / ID 無效。', 400, 'VALIDATION_ERROR');
@@ -732,7 +720,7 @@ async function closeScenarioRun(request,env,runId){
   if(request.method!=='POST')return apiError('Method not allowed.',405,'METHOD_NOT_ALLOWED');
   if(!validOrigin(request))return apiError('來源驗證失敗。',403,'ORIGIN_REJECTED');
   await requireGM(request,env);
-  await ensureRuntimeSchema(request,env);
+  await ensureRuntimeSchema(env);
   const body=await readBody(request);
   const status=body?.status;
   if(!['completed','aborted'].includes(status))return apiError('請明確選擇完成或中止。',400,'SCENARIO_RUN_STATUS_INVALID');
@@ -754,7 +742,7 @@ async function closeRuntimeMap(request, env, mapInstanceId) {
   if (request.method !== 'POST') return apiError('Method not allowed.', 405, 'METHOD_NOT_ALLOWED');
   if (!validOrigin(request)) return apiError('來源驗證失敗。', 403, 'ORIGIN_REJECTED');
   await requireGM(request, env);
-  await ensureRuntimeSchema(request, env);
+  await ensureRuntimeSchema(env);
   const mapRow = await loadMapRow(env, mapInstanceId);
   if (!mapRow) return apiError('Runtime Map 不存在。', 404, 'RUNTIME_MAP_NOT_FOUND');
   if (mapRow.status === 'closed') return json({ ok: true, alreadyClosed: true, mapInstance: mapInstancePayload(mapRow) });

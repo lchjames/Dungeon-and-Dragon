@@ -96,14 +96,14 @@ async function testComponent(component) {
       .run(`a_${createHash('sha256').update('gm').digest('hex').slice(0, 24)}`,
         pbkdf2Sync(gmPassword, salt, 100000, 32, 'sha256').toString('base64'), salt.toString('base64'), Date.now(), Date.now());
 
-    // Warm the installed Alpha world/runtime schema through the ordinary GM
-    // route, matching an existing deployment before the authored playtest.
+    // Playtests exercise cold databases without preparatory GM reads. The
+    // free-action fixture alone seeds tables directly and needs its setup reads.
     const login = await worker.fetch(new Request(`${baseUrl}/api/admin/auth/login`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'gm', password: gmPassword })
     }), env);
     assert.equal(login.status, 200);
     const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
-    for (const path of ['/api/gm/bootstrap', '/api/gm/combat', '/api/gm/story', '/api/gm/world/runtime']) {
+    for (const path of component === 'free-action' ? ['/api/gm/bootstrap', '/api/gm/combat', '/api/gm/story', '/api/gm/world/runtime'] : []) {
       const warm = await worker.fetch(new Request(`${baseUrl}${path}`, { headers: { Cookie: cookie } }), env);
       assert.equal(warm.status, 200, await warm.text());
     }

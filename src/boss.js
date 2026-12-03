@@ -86,7 +86,7 @@ function parseJson(value, fallback) {
   catch { return fallback; }
 }
 
-async function ensureBossSchema(env) {
+export async function ensureBossSchema(env) {
   if (!env.DB) throw new Error('D1 binding DB is unavailable.');
   if (!bossSchemaPromise) {
     bossSchemaPromise = env.DB.batch([

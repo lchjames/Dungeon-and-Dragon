@@ -69,7 +69,7 @@ async function readBody(request) {
   }
 }
 
-async function ensureCombatSchema(env) {
+export async function ensureCombatSchema(env) {
   if (!env.DB) throw new Error('D1 binding DB is unavailable.');
   if (!combatSchemaPromise) {
     combatSchemaPromise = env.DB.batch([
