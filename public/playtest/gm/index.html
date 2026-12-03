@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GM 第一次冒險 · D&D Campaign Hub</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/assets/playtest.css">
+</head>
+<body>
+  <main class="playtest-shell">
+    <nav class="row-inline" aria-label="試玩導覽">
+      <a href="/playtest/">← 玩家試玩</a>
+      <a href="/">首頁</a>
+      <a class="button button-small" href="/gm/">GM 控制台</a>
+    </nav>
+    <header class="playtest-hero">
+      <p class="eyebrow">GM PLAYTEST · 01</p>
+      <h1>遺跡之門</h1>
+      <p class="lede">一場可由真人 GM 帶領的短冒險：建角 → 探索 → 物件互動 → 檢定與敘事 → 遭遇戰 → 下一場景。這是手動編排範例，不會自動建立或改動正式資料。</p>
+      <p class="playtest-warning">請使用專屬測試角色、場景和怪物，名稱加上「測試」。先確認沒有其他進行中的戰鬥；所有正式站操作會存入 D1。GM 與玩家分別在兩個瀏覽器設定檔登入。</p>
+      <div class="form-actions wrap">
+        <a class="button" href="/gm/">GM 控制台</a>
+        <a class="button button-ghost" href="/player/">玩家控制台</a>
+      </div>
+    </header>
+    <nav class="panel playtest-toc" aria-label="章節">
+      <a href="#prepare">01 準備角色及場景</a><a href="#explore">02 探索與物件</a>
+      <a href="#encounter">03 遭遇及戰鬥</a><a href="#continue">04 場景延續</a>
+      <a href="#verify">05 驗收</a>
+    </nav>
+    <section class="panel playtest-step" id="prepare">
+      <p class="eyebrow">01 · GM</p><h2>準備角色及場景</h2>
+      <ol>
+        <li>玩家先按<a href="/playtest/">建角指引</a>完成一個測試角色。GM 在 <strong>Characters</strong> 開啟該角色，在 <strong>Player Attack Profiles</strong> 建立一個有效的測試攻擊。</li>
+        <li>GM 的 <strong>Story → Create Scenario</strong> 建立「測試：遺跡之門」。用 <strong>+ Scene</strong> 新增「入口」和「內室」，兩個 Scene 設為 active 並儲存。</li>
+        <li>入口用 <strong>+ Encounter</strong> 建立「守衛」，狀態保持 planned；勾選測試角色並按 <strong>Save Participants</strong>。須在啟動 Runtime 前完成此步驟。</li>
+        <li>進入 <strong>World / Maps</strong>，新增一個 Location 和兩張 5 × 3 Map Template（入口圖、內室圖）。在 <strong>Scene Map Binding</strong> 將兩個 Scene 分別綁定對應 Map，再按 Save Binding。</li>
+        <li>在入口圖按 <strong>Edit Grid</strong>，使用 Place Spawn，名稱「入口守衛」，類型 monster，放在 (3,1) 後按 Save Grid。內室圖同樣新增 character 類型的「內室入口」Spawn (0,1)，再儲存。</li>
+        <li>入口圖按 <strong>Objects</strong>，Create Object：名稱「石碑」、座標 (1,1)、Interaction Range 1、Initial State ready；勾選 Player visible、Interactable 和 Single use。記下 Story Authoring 的 sourceObjectId。</li>
+      </ol>
+      <p class="muted">地圖以零為起點。一般空白格是可行走地板，不需要逐格 Paint Walkable。先完成定義再開 Runtime；已啟動的 Runtime 使用原本快照。</p>
+    </section>
+    <section class="panel playtest-step" id="explore">
+      <p class="eyebrow">02 · GM + PLAYER</p><h2>探索、物件與敘事</h2>
+      <ol>
+        <li>GM 回到 <strong>World / Maps → Scene Runtime &amp; Positions</strong>，在「入口」按 Start Runtime，再 Open Runtime。選擇測試角色作 Entity，點選格 (0,1) 放置角色。</li>
+        <li>在同一 World / Maps 頁的 <strong>Story Events</strong> 選入口 Active Runtime，建立 active Event「讀石碑」，Trigger Type 選 interact_object，保留 Once per Scene Run。</li>
+      </ol>
+      <p>把以下 JSON 分別貼入三個欄位，並把 SOURCE_OBJECT_ID 換成石碑的實際 sourceObjectId（不要用 Runtime Object ID）。</p>
+      <h3>Trigger JSON</h3>
+      <pre data-story-json="object-trigger">{"sourceObjectId":"SOURCE_OBJECT_ID"}</pre>
+      <h3>Conditions JSON</h3>
+      <pre data-story-json="object-conditions">[{"type":"event_not_fired"}]</pre>
+      <h3>Approved Effects JSON</h3>
+      <pre data-story-json="object-effects">[
+  {"type":"set_flag","key":"playtest.tablet_read","value":true},
+  {"type":"show_narrative","text":"石碑亮起，顯露通往內室的記號。"}
+]</pre>
+      <ol start="3">
+        <li>按 Create Event。玩家在 <strong>Location &amp; Map → Objects</strong> 以測試角色按石碑的 Interact；預期 Action 被使用、石碑由 ready 變 used，不能再次互動。</li>
+        <li>玩家在 Map 的 <strong>Story</strong> 看到敘事。GM 在 Story Events 的 Runtime Flags、Revealed Narrative 和 Execution Audit 驗證記號及執行紀錄，必要時 Refresh。</li>
+        <li>玩家描述想解讀記號；GM 在 <strong>Characters → Basic Skill D100 Check</strong> 選適當技能，填上 Meaningful Reason，按 Resolve D100 Check。GM 按結果自行描述後果；這個檢定不會自行改寫故事或決定未定義的效果。</li>
+      </ol>
+    </section>
+    <section class="panel playtest-step" id="encounter">
+      <p class="eyebrow">03 · GM + PLAYER</p><h2>啟動遭遇與一場戰鬥</h2>
+      <p>GM 在 <strong>Monsters</strong> 建立測試 Common Skill 及 Monster Template，將 Skill 加入 Template 並 Save Skill Loadout。以低威力的測試設定開局，不影響其他正式怪物。</p>
+      <ol>
+        <li>回到入口的 <strong>Story Events</strong>，New 建立 active Event「守衛出現」，Trigger Type 選 manual，Once per Scene Run 勾選。</li>
+        <li>Trigger JSON 使用 <code>{}</code>；Conditions JSON 及 Approved Effects JSON 如下。把 ENCOUNTER_ID 替換成 Runtime References 中「守衛」的 Encounter Definition ID。</li>
+      </ol>
+      <h3>Conditions JSON</h3>
+      <pre data-story-json="encounter-conditions">[
+  {"type":"event_not_fired"},
+  {"type":"flag_equals","key":"playtest.tablet_read","value":true},
+  {"type":"encounter_status","encounterId":"ENCOUNTER_ID","status":"planned"}
+]</pre>
+      <h3>Approved Effects JSON</h3>
+      <pre data-story-json="encounter-effects">[
+  {"type":"activate_encounter","encounterId":"ENCOUNTER_ID"},
+  {"type":"show_narrative","text":"守衛現身，擋住前往內室的路。"}
+]</pre>
+      <ol start="3">
+        <li>按 Create Event，選取該 Event 再按 <strong>Activate Selected</strong>。在 <strong>Encounter Spawn &amp; Combat</strong> Refresh，選入口 Runtime 和守衛 Encounter，選測試 Monster Template、入口守衛 Spawn、Level 1，按 Spawn Monster。</li>
+        <li>確認測試角色和 Monster 均有位置；按 <strong>Start Combat on This Map</strong>。避免使用 Story 定義層的 Start Combat 來啟動這個 Runtime 遭遇。</li>
+        <li>玩家用 Combat Turn 操作自己的回合，選攻擊和目標；GM 在 Combat 介面控制 Monster Turn、回合和結果。核對 Action / Move、HP、Round、Turn 和目標。</li>
+        <li>GM 結束 Combat，再到 <strong>Resolve &amp; Continue Scene</strong> 確認 Encounter 已 resolved。若所有 Runtime 敵人已 defeated / removed，系統可自動 resolve；非擊敗結果（如談判）由 GM 在戰鬥結束後按 Resolve Encounter。</li>
+      </ol>
+    </section>
+    <section class="panel playtest-step" id="continue">
+      <p class="eyebrow">04 · GM + PLAYER</p><h2>轉入下一場景</h2>
+      <ol>
+        <li>GM 開啟入口 Runtime，在 <strong>Complete Scene / Transition</strong> 選 Next Scene「內室」和 Character entry Spawn「內室入口」。</li>
+        <li>Carry Story flags 輸入 <code>playtest.tablet_read</code>；保留 Carry positioned Characters，按 <strong>Transition to Scene</strong>。預期入口 Runtime 關閉，角色和指定旗標進入內室。</li>
+        <li>玩家刷新 Map，核對內室位置與角色仍正確。GM 在內室 Story Events 建立一個 manual Event（Trigger <code>{}</code>），使用下面條件及效果，建立後 Activate Selected。</li>
+      </ol>
+      <h3>Conditions JSON</h3>
+      <pre data-story-json="continue-conditions">[
+  {"type":"event_not_fired"},
+  {"type":"flag_equals","key":"playtest.tablet_read","value":true}
+]</pre>
+      <h3>Approved Effects JSON</h3>
+      <pre data-story-json="continue-effects">[{"type":"show_narrative","text":"你辨認出石碑的記號，成功進入內室。"}]</pre>
+      <p>玩家確認敘事後，GM 可在內室 Runtime 按 <strong>Complete Scenario Run</strong>。之後在 Story 將這次測試 Scenario 設為 archived 並儲存；不要封存或刪除其他場景。</p>
+    </section>
+    <section class="panel playtest-step" id="verify">
+      <p class="eyebrow">05 · ACCEPTANCE</p><h2>試玩驗收</h2>
+      <ul class="playtest-checks">
+        <li>玩家建角及筆記刷新後仍存在。</li>
+        <li>可見物件、Action 與 single-use 狀態符合預期。</li>
+        <li>GM 檢定、旗標與敘事紀錄正確；玩家只見應公開的內容。</li>
+        <li>地圖遭遇含正確角色及敵人，戰鬥與遭遇結算分開。</li>
+        <li>轉場後角色在指定 Spawn，旗標保留，內室敘事可看到。</li>
+        <li>結束後無活躍的測試 Combat / Runtime。</li>
+      </ul>
+      <p class="muted">如果任何步驟失敗，先記下場景、角色、控制項、錯誤文字及預期結果。不要提供 Key 或 GM 密碼，也不要重複按下寫入操作。一份本地或 CI 測試通過並不等於正式 D1 已重新驗收。</p>
+      <a class="button button-ghost" href="/playtest/">回到玩家試玩指引</a>
+    </section>
+  </main>
+</body>
+</html>

@@ -66,6 +66,7 @@ jobs:
       - name: General static contracts
         run: |
           node tests/static-ui-contract.test.mjs
+          node tests/playtest-guide.test.mjs
           node tests/player-focus-contract.test.mjs
           node tests/player-rest-contract.test.mjs
           node tests/boss-defeat-contract.test.mjs
@@ -228,6 +229,8 @@ jobs:
           expect_2xx "/player/login/"
           expect_2xx "/player/register/"
           expect_2xx "/playtest/"
+          expect_2xx "/playtest/gm/"
+          expect_2xx "/assets/playtest.css"
           expect_2xx "/gm/login/"
           expect_redirect "/player/" "/player/login/"
           expect_redirect "/gm/" "/gm/login/"
