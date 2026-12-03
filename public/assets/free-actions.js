@@ -20,7 +20,7 @@ async function refresh() {
   root.hidden=false;
   if(player && current!==id){current=id;root.querySelector('textarea').value='';retry=null;list.replaceChildren();root.querySelector('[data-check-history]').replaceChildren();}
   try{
-    const data=await api(endpoint(id));
+    const data=await api(endpoint(id)+(gm&&root.querySelector('[data-action-history]').checked?'?history=1':''));
     if(ticket!==epoch || (player && selected()!==id))return;
     list.replaceChildren();
     status.textContent='';
@@ -29,6 +29,24 @@ async function refresh() {
       item.append(el('strong',action.characterName+' · '+action.status),el('p',action.declaration));
       if(action.context)item.append(el('p',action.context.mapName+' ('+action.context.x+', '+action.context.y+')'));
       if(action.narrative)item.append(el('p',action.narrative));
+      for(const link of action.storyLinks||[])item.append(el('p','GM 劇情記錄：'+link.eventName+' · '+new Date(link.executionCreatedAt).toLocaleString()));
+      if(gm && action.status==='PENDING' && action.context){
+        const loadStory=el('button','連結已完成劇情');loadStory.type='button';loadStory.className='button button-small';
+        loadStory.onclick=async()=>{
+          loadStory.disabled=true;
+          try{
+            const url='/api/gm/free-actions/'+encodeURIComponent(action.id)+'/story-executions';
+            const {executions}=await api(url);
+            if(!executions.length){status.textContent='這個場景暫時沒有宣告後已完成的劇情記錄。';loadStory.disabled=false;return;}
+            const select=el('select');select.className='input';
+            for(const exec of executions){const opt=el('option',exec.eventName+' · '+new Date(exec.createdAt).toLocaleString());opt.value=exec.id;select.append(opt);}
+            const attach=el('button','確認連結（GM 私有）');attach.type='button';attach.className='button button-small';
+            attach.onclick=async()=>{attach.disabled=true;try{await api(url,'POST',{executionId:select.value});await refresh();}catch(e){status.textContent=e.message;attach.disabled=false;}};
+            loadStory.after(select,attach);
+          }catch(e){status.textContent=e.message;loadStory.disabled=false;}
+        };
+        item.append(loadStory);
+      }
       for(const check of action.checks||[])item.append(el('p',checkText(check)));
       if(gm && action.status==='PENDING'){
         const load=el('button','連結正式技能檢定');load.type='button';load.className='button button-small';
@@ -103,6 +121,7 @@ if(player){
   };
   new MutationObserver(()=>{if(selected()!==current)refresh();}).observe(document.querySelector('#character-list'),{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
 }else{
+  root.querySelector('[data-action-history]').onchange=refresh;
   new MutationObserver(()=>{if(!document.querySelector('#gm-content').classList.contains('hidden'))refresh();}).observe(document.querySelector('#gm-content'),{attributes:true,attributeFilter:['class']});
 }
 if(player||!document.querySelector('#gm-content').classList.contains('hidden'))refresh();

@@ -21,3 +21,7 @@ Remaining: connect other existing adjudication evidence (opposed checks/story ou
 ### Opposed D100
 
 The same authoritative link accepts the declaring character's own side of an existing opposed D100 audit. The GM picker labels which side is involved and whether the source broke resistance or resistance retained priority on a tie. The player sees only their side's normal check and the shared comparison conclusion explicitly linked by the GM, not the opponent's identity, statistics, raw roll, reasoning or private context. A player on either side can have their own corresponding check linked to their own declaration; no additional roll or growth occurs. Individual pass/fail and opposed comparison remain separate results.
+
+### Existing story execution evidence
+
+For a pending declaration with an unambiguous server-captured scene/map, the GM may pick an already-applied story execution recorded on that exact scene run and map, no earlier than the declaration. The link records the execution ID, event-name snapshot and timestamps in D1; related group declarations may reference the same execution. Failed, older, other-scene and unlocated executions are excluded. Linking is idempotent and the atomic insert refuses new links after the request closes. The GM-only history toggle retains these records after adjudication or withdrawal. Player responses never include story execution IDs, event names, private flags, effects, or position context; the GM writes the player-visible narrative separately. This does not execute any story effect or undo any prior effect.

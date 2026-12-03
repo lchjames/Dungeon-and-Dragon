@@ -7,7 +7,7 @@ function fail(message, status = 400) {
   throw Object.assign(new Error(message), { status, code: 'FREE_ACTION_ERROR' });
 }
 async function views(env,rows,gm) {
-  const grouped=new Map();
+  const grouped=new Map(), storyGrouped=new Map();
   for(let offset=0;offset<rows.length;offset+=50){
     const ids=rows.slice(offset,offset+50).map(row=>row.id);
     const {results:checks}=await env.DB.prepare(`SELECT l.action_id AS actionId,c.id,c.skill_label AS skillLabel,c.raw_roll AS rawRoll,
@@ -20,6 +20,15 @@ async function views(env,rows,gm) {
       LEFT JOIN basic_skill_opposed_check_log os ON os.source_check_id=c.id
       LEFT JOIN basic_skill_opposed_check_log ors ON ors.resistance_check_id=c.id
       WHERE l.action_id IN (${ids.map(()=>'?').join(',')}) ORDER BY l.linked_at,c.id`).bind(...ids).all();
+    if(gm){
+      const {results:links}=await env.DB.prepare(`SELECT action_id AS actionId,execution_id AS executionId,event_name_snapshot AS eventName,
+        execution_created_at AS executionCreatedAt,linked_at AS linkedAt FROM free_action_story_links
+        WHERE action_id IN (${ids.map(()=>'?').join(',')}) ORDER BY linked_at,execution_id`).bind(...ids).all();
+      for(const {actionId,...link} of links){
+        if(!storyGrouped.has(actionId))storyGrouped.set(actionId,[]);
+        storyGrouped.get(actionId).push(link);
+      }
+    }
     for(const {actionId,...check} of checks){
       if(!grouped.has(actionId))grouped.set(actionId,[]);
       const {opposedSide,sourceBreaksResistance,resistancePriorityOnTie,...safeCheck}=check;
@@ -32,7 +41,7 @@ async function views(env,rows,gm) {
   return rows.map(row=>({id:row.id,characterId:row.character_id,characterName:row.character_name,
     declaration:row.declaration,status:row.status,narrative:row.narrative,
     createdAt:row.created_at,decidedAt:row.decided_at,checks:grouped.get(row.id)||[],
-    ...(gm?{context:JSON.parse(row.context_json)}:{})}));
+    ...(gm?{context:JSON.parse(row.context_json),storyLinks:storyGrouped.get(row.id)||[]}:{})}));
 }
 async function view(env,row,gm){return (await views(env,[row],gm))[0];}
 async function mapContext(env, id) {
@@ -48,7 +57,7 @@ async function mapContext(env, id) {
 export async function handleFreeAction(request, env, helpers) {
   const path = new URL(request.url).pathname;
   const player = path.match(/^\/api\/player\/characters\/([^/]+)\/free-actions(?:\/([^/]+))?$/);
-  const gm = path.match(/^\/api\/gm\/free-actions(?:\/([^/]+)(?:\/skill-checks)?)?$/);
+  const gm = path.match(/^\/api\/gm\/free-actions(?:\/([^/]+)(?:\/(?:skill-checks|story-executions))?)?$/);
   if (!player && !gm) return null;
   const { requireUser, requireGM, requireCharacter, assertCharacterUnlocked, readBody, validOrigin, json } = helpers;
   const user = gm ? await requireGM(request, env) : await requireUser(request, env);
@@ -65,10 +74,16 @@ export async function handleFreeAction(request, env, helpers) {
     linked_at INTEGER NOT NULL,
     PRIMARY KEY(action_id,check_id)
   )`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS free_action_story_links (
+    action_id TEXT NOT NULL REFERENCES free_action_requests(id),execution_id TEXT NOT NULL,event_name_snapshot TEXT NOT NULL,
+    execution_created_at INTEGER NOT NULL,linked_by_user_id TEXT NOT NULL REFERENCES users(id),linked_at INTEGER NOT NULL,
+    PRIMARY KEY(action_id,execution_id)
+  )`).run();
   const base = 'SELECT a.*,c.name AS character_name FROM free_action_requests a JOIN characters c ON c.id=a.character_id';
   if (request.method === 'GET' && !id) {
+    const history=gm && new URL(request.url).searchParams.get('history')==='1';
     const {results} = gm
-      ? await env.DB.prepare(base+" WHERE a.status='PENDING' ORDER BY a.created_at ASC LIMIT 200").all()
+      ? await env.DB.prepare(base+(history?" WHERE a.status<>'PENDING' ORDER BY a.decided_at DESC LIMIT 200":" WHERE a.status='PENDING' ORDER BY a.created_at ASC LIMIT 200")).all()
       : await env.DB.prepare(base+' WHERE a.character_id=? AND a.owner_user_id=? ORDER BY a.created_at DESC LIMIT 100').bind(characterId,user.id).all();
     return json({ok:true, actions:await views(env,results,!!gm)});
   }
@@ -89,6 +104,40 @@ export async function handleFreeAction(request, env, helpers) {
     }
     if (!row || row.declaration !== declaration) fail('Request ID 已用於另一個行動。',409);
     return json({ok:true,action:await view(env,row,false)},201);
+  }
+  if(gm && id && path.endsWith('/story-executions')){
+    const row=await env.DB.prepare(base+' WHERE a.id=?').bind(id).first();
+    if(!row)fail('找不到行動。',404);
+    const tables=await env.DB.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('runtime_story_event_executions','story_events')").first();
+    const context=JSON.parse(row.context_json);
+    if(request.method==='GET'){
+      if(tables.n!==2||!context||row.status!=='PENDING')return json({ok:true,executions:[]});
+      const {results}=await env.DB.prepare(`SELECT e.id,e.created_at AS createdAt,s.name AS eventName
+        FROM runtime_story_event_executions e JOIN story_events s ON s.id=e.story_event_id
+        WHERE e.scene_run_id=? AND e.map_instance_id=? AND e.status='applied' AND e.created_at>=?
+        AND NOT EXISTS(SELECT 1 FROM free_action_story_links l WHERE l.action_id=? AND l.execution_id=e.id)
+        ORDER BY e.created_at DESC,e.id DESC LIMIT 100`).bind(context.sceneRunId,context.mapInstanceId,row.created_at,id).all();
+      return json({ok:true,executions:results});
+    }
+    if(request.method!=='POST')fail('不支援此方法。',405);
+    const body=await readBody(request);
+    const executionId=typeof body?.executionId==='string'?body.executionId:'';
+    if(!executionId||executionId.length>120)fail('請選擇已完成的劇情事件。');
+    const lookup=()=>env.DB.prepare('SELECT execution_id FROM free_action_story_links WHERE action_id=? AND execution_id=?').bind(id,executionId).first();
+    let linked=await lookup();
+    if(!linked&&tables.n===2&&context){
+      await env.DB.prepare(`INSERT INTO free_action_story_links(action_id,execution_id,event_name_snapshot,execution_created_at,linked_by_user_id,linked_at)
+        SELECT a.id,e.id,s.name,e.created_at,?,? FROM free_action_requests a
+        JOIN runtime_story_event_executions e ON e.scene_run_id=json_extract(a.context_json,'$.sceneRunId')
+          AND e.map_instance_id=json_extract(a.context_json,'$.mapInstanceId')
+        JOIN story_events s ON s.id=e.story_event_id
+        WHERE a.id=? AND e.id=? AND a.status='PENDING' AND e.status='applied' AND e.created_at>=a.created_at
+        ON CONFLICT(action_id,execution_id) DO NOTHING`).bind(user.id,Date.now(),id,executionId).run();
+      linked=await lookup();
+    }
+    if(!linked)fail('只可連結宣告後、同一場景及地圖已完成的劇情事件。',409);
+    const latest=await env.DB.prepare(base+' WHERE a.id=?').bind(id).first();
+    return json({ok:true,action:await view(env,latest,true)});
   }
   if (gm && id && path.endsWith('/skill-checks')) {
     if (request.method !== 'POST') fail('不支援此方法。',405);

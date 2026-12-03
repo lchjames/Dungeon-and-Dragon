@@ -172,9 +172,50 @@ async function testComponent(component) {
       assert.equal(resolved.status,'RESOLVED');
       assert.equal(resolved.checks.length,2);
       assert.equal((await call('/api/gm/free-actions',cookie)).data.actions.length,0);
+      // Seed real D1 runtime tables in the local fixture; the user declaration
+      // must capture its own authoritative position, never client context.
+      sqlite.exec(`
+        INSERT INTO scenarios(id,name,created_by_user_id,created_at,updated_at) VALUES('fixture-scenario','Scenario','local-admin',1,1);
+        INSERT INTO scenes(id,scenario_id,name,created_at,updated_at) VALUES('fixture-scene','fixture-scenario','Scene',1,1);
+        INSERT INTO world_locations(id,name,created_by_user_id,created_at,updated_at) VALUES('fixture-location','Location','local-admin',1,1);
+        INSERT INTO map_templates(id,location_id,name,width,height,created_by_user_id,created_at,updated_at) VALUES('fixture-template','fixture-location','Map',3,3,'local-admin',1,1);
+        INSERT INTO scenario_runs(id,scenario_id,created_by_user_id,created_at,updated_at) VALUES('fixture-run','fixture-scenario','local-admin',1,1);
+        INSERT INTO scene_runs(id,scenario_run_id,scene_id,created_at,updated_at) VALUES('fixture-scene-run','fixture-run','fixture-scene',1,1),('fixture-other-run','fixture-run','fixture-scene',1,1);
+        INSERT INTO runtime_map_instances(id,scene_run_id,scenario_run_id,scene_id,location_id,map_template_id,source_map_version,map_name_snapshot,location_name_snapshot,width,height,created_at,updated_at)
+          VALUES('fixture-map','fixture-scene-run','fixture-run','fixture-scene','fixture-location','fixture-template',1,'Map','Location',3,3,1,1),
+          ('fixture-other-map','fixture-other-run','fixture-run','fixture-scene','fixture-location','fixture-template',1,'Other map','Location',3,3,1,1);
+        INSERT INTO runtime_entity_positions(id,map_instance_id,entity_type,entity_id,x,y,placed_by_user_id,created_at,updated_at)
+          VALUES('fixture-position','fixture-map','character','fixture-action',1,2,'local-admin',1,1);
+      `);
+      await call('/api/gm/story-events?sceneId=fixture-scene',cookie);
+      sqlite.exec(`INSERT INTO story_events(id,scene_id,name,trigger_type,created_by_user_id,created_at,updated_at)
+          VALUES('fixture-event','fixture-scene','Hidden plot event','MANUAL','local-admin',1,1);
+      `);
       const b=(await call(path,playerCookie,'POST',{...body,clientRequestId:'fixture-key-2'},201)).data.action;
+      const pending=(await call('/api/gm/free-actions',cookie)).data.actions.find(r=>r.id===b.id);
+      assert.equal(pending.context.mapInstanceId,'fixture-map');assert.equal(pending.context.x,1);
+      const putStory=sqlite.prepare("INSERT INTO runtime_story_event_executions(id,story_event_id,scene_run_id,map_instance_id,status,trigger_type,effects_applied_json,activated_by_user_id,created_at) VALUES (?,'fixture-event',?,?,?,'MANUAL','[1]','local-admin',?)");
+      putStory.run('fixture-good-exec','fixture-scene-run','fixture-map','applied',Date.now());
+      putStory.run('fixture-old-exec','fixture-scene-run','fixture-map','applied',1);
+      putStory.run('fixture-failed-exec','fixture-scene-run','fixture-map','failed',Date.now());
+      putStory.run('fixture-other-exec','fixture-other-run','fixture-other-map','applied',Date.now());
+      const storyPath='/api/gm/free-actions/'+b.id+'/story-executions';
+      await call(storyPath,playerCookie,'GET',undefined,403);
+      assert.deepEqual((await call(storyPath,cookie)).data.executions.map(x=>x.id),['fixture-good-exec']);
+      for(const executionId of ['fixture-old-exec','fixture-failed-exec','fixture-other-exec'])await call(storyPath,cookie,'POST',{executionId},409);
+      const storyLinked=(await call(storyPath,cookie,'POST',{executionId:'fixture-good-exec'})).data.action;
+      assert.equal(storyLinked.storyLinks[0].eventName,'Hidden plot event');
+      await call(storyPath,cookie,'POST',{executionId:'fixture-good-exec'});
+      assert.equal((await call(storyPath,cookie)).data.executions.length,0);
+      const playerStory=(await call(path,playerCookie)).data.actions.find(r=>r.id===b.id);
+      assert.equal(playerStory.storyLinks,undefined);
+      assert(!JSON.stringify(playerStory).includes('Hidden plot event'));
       await call(path+'/'+b.id,playerCookie,'PATCH',{status:'CANCELLED'});
       await call('/api/gm/free-actions/'+b.id,cookie,'PATCH',{status:'RESOLVED',narrative:'Too late'},409);
+      const gmHistory=(await call('/api/gm/free-actions?history=1',cookie)).data.actions;
+      assert.equal(gmHistory.find(r=>r.id===b.id).storyLinks.length,1);
+      putStory.run('fixture-late-exec','fixture-scene-run','fixture-map','applied',Date.now());
+      await call(storyPath,cookie,'POST',{executionId:'fixture-late-exec'},409);
       console.log('Local Worker HTTP/SQLite free-action: passed');
       return;
     }
