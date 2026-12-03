@@ -19,6 +19,7 @@
   <script type="module" src="/assets/gm-abilities.js"></script>
   <script type="module" src="/assets/gm-story-script-tool.js"></script>
   <script type="module" src="/assets/free-actions.js"></script>
+  <script type="module" src="/assets/ability-concepts.js"></script>
 </head>
 <body class="admin-body">
   <aside class="sidebar">
@@ -60,7 +61,8 @@
           <label class="check-field"><input type="checkbox" data-action-history> 查看已處理／撤回記錄</label>
           <div data-action-status role="status" aria-live="polite"></div><div data-action-list class="stack-list"></div>
         </section>
-        <div class="metric-grid">
+        <section class="panel" id="gm-ability-concepts"><div class="panel-heading"><h3>玩家自創能力概念審閱</h3><button type="button" class="button button-small" data-concept-refresh>更新</button></div><p class="muted">概念審閱不是正式能力批准／授予。正式定義仍由 GM Authority 管理。</p><div data-concept-status role="status" aria-live="polite"></div><div data-concept-list class="stack-list"></div></section>
+          <div class="metric-grid">
             <article class="metric-card"><span>Players</span><strong id="metric-players">0</strong><small>Active player Users</small></article>
             <article class="metric-card"><span>Characters</span><strong id="metric-characters">0</strong><small>All D1 Characters</small></article>
             <article class="metric-card"><span>Active</span><strong id="metric-active">0</strong><small>Playable Characters</small></article>

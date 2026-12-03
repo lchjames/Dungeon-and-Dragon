@@ -119,6 +119,20 @@ async function testComponent(component) {
       const playerCookie=player.cookie;
       const me=await call('/api/auth/me',playerCookie);
       const owner=me.data.user.id;
+      const conceptPath='/api/player/ability-concepts', gmConceptPath='/api/gm/ability-concepts';
+      const conceptInput={name:'萬華鏡',targetPattern:'AREA'};
+      await call(gmConceptPath,playerCookie,'GET',undefined,403);
+      const preview=(await call(conceptPath+'/preview',playerCookie,'POST',conceptInput)).data.concept;
+      assert.equal(preview.mode,'CLARIFY');assert.equal(preview.directions.length,2);
+      const conceptBody={...conceptInput,clientRequestId:'fixture-concept-1',directionTitle:preview.directions[0].title,directionDescription:preview.directions[0].description};
+      const concept=(await call(conceptPath,playerCookie,'POST',conceptBody,201)).data.concept;
+      assert.equal((await call(conceptPath,playerCookie,'POST',conceptBody,201)).data.concept.id,concept.id);
+      assert.equal((await call(gmConceptPath,cookie)).data.concepts[0].id,concept.id);
+      await call(conceptPath+'/'+concept.id,playerCookie,'PATCH',{status:'REVIEWED',reviewNote:'not allowed'},400);
+      await call(gmConceptPath+'/'+concept.id,cookie,'PATCH',{status:'REVIEWED',reviewNote:'Concept accepted for design, not granted'});
+      assert.equal((await call(conceptPath,playerCookie)).data.concepts[0].status,'REVIEWED');
+      await call(conceptPath+'/'+concept.id,playerCookie,'PATCH',{status:'CANCELLED'},409);
+
       sqlite.prepare("INSERT INTO characters(id,owner_user_id,name,status,created_at,updated_at) VALUES ('fixture-action',?,'Free Action Hero','active',?,?)").run(owner,Date.now(),Date.now());
       const path='/api/player/characters/fixture-action/free-actions';
       await call(path,'','GET',undefined,401);

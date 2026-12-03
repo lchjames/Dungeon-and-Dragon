@@ -228,3 +228,9 @@ GM 批准／修改後批准／拒絕
 8. AI 不得因創作者目前階級不足而降低新能力本身的合理階級。
 9. 完整 AI 提案仍需玩家確認後才送 GM。
 10. GM 仍為 Alpha 最終批准權限。
+
+## Implementation slice — concept-only review
+
+Player Abilities tab now accepts name + target mode, previews one clear direction or two/three ambiguous directions, and submits the confirmed concept to GM Dashboard. D1 records idempotent user-owned concepts and terminal review/cancellation. REVIEWED means concept review only, not formal approval, grant or learning. The manual fallback uses documented 萬華鏡 and 火球術 examples; unknown names retain their concept for GM clarification, rather than pretending to interpret them. Creation remains independent of character qualification.
+
+Optional provider uses the configured GM AI binding and requires additional explicit deployment setting DND_PLAYER_AI_ENABLED=true. It is not enabled in production; per-account UTC daily AI previews are capped at five, and each invocation requires player opt-in. Only name/target mode go to the model, and output is limited to qualitative concepts. No formal values or state mutations are generated. Full numerical proposal remains pending the canonical output/effect scales and GM approval path, not marked complete.

@@ -1,4 +1,5 @@
 import baseWorker from './story-script-gateway.js';
+import { handleAbilityConcept } from './ability-concept-gateway.js';
 import {
   createAbilityDefinition,
   ensureAbilityAuthority,
@@ -197,6 +198,8 @@ export default {
   async fetch(request, env) {
     const pathname = new URL(request.url).pathname;
     try {
+      const concept=await handleAbilityConcept(request,env,{requireUser,requireGM,readBody,validOrigin,json});
+      if(concept)return concept;
       const definitionMatch = pathname.match(/^\/api\/gm\/abilities(?:\/([^/]+))?$/);
       if (definitionMatch) return await handleDefinitions(request, env, definitionMatch[1] ? decodeURIComponent(definitionMatch[1]) : '');
 

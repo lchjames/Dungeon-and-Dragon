@@ -81,6 +81,7 @@ jobs:
           node tests/ability-mp-cost-authority.test.mjs
           node tests/basic-skill-d100-check-authority.test.mjs
           node tests/gm-action-guidance.test.mjs
+          node tests/ability-concept.test.mjs
           node tests/shared-opposed-d100-authority-contract.test.mjs
           node tests/status-effect-runtime-foundation-contract.test.mjs
           node tests/player-status-visibility-contract.test.mjs

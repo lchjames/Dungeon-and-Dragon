@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { normalizeConcept,proposeConcept,validateConcept } from '../src/ability-concept.js';
+const input=normalizeConcept({name:'萬華鏡',targetPattern:'AREA',rank:9});
+assert.deepEqual(input,{name:'萬華鏡',targetPattern:'AREA'});
+assert.equal((await proposeConcept({},input)).directions.length,2);
+assert.equal((await proposeConcept({},normalizeConcept({name:'火球術',targetPattern:'SINGLE'}))).mode,'CLEAR');
+assert.equal((await proposeConcept({},normalizeConcept({name:'不明名稱',targetPattern:'SELF'}))).mode,'UNRESOLVED');
+assert.throws(()=>normalizeConcept({name:'x',targetPattern:'invalid'}));
+assert.throws(()=>validateConcept({mode:'CLARIFY',directions:[{title:'one',description:'only one'}]}));
+let calls=0;
+const env={DND_GM_AI_ENABLED:'true',DND_GM_AI_MODEL:'mock',DND_PLAYER_AI_ENABLED:'true',AI:{run:async(model,options)=>{
+  calls++;assert.deepEqual(JSON.parse(options.messages[1].content),input);
+  return {response:JSON.stringify({mode:'CLARIFY',directions:[{title:'幻象',description:'干擾感知',damage:100},{title:'光線',description:'扭曲光線'}],rank:9})};
+}}};
+assert.equal((await proposeConcept(env,input,false)).source,'LOCAL_EXAMPLE');
+assert.equal(calls,0);
+const result=await proposeConcept(env,input,true);
+assert.equal(result.source,'AI_ADVISORY');assert.equal(result.directions[0].damage,undefined);assert.equal(result.rank,undefined);
+assert.equal((await proposeConcept({...env,DND_PLAYER_AI_ENABLED:'false'},input,true)).fallbackReason,'AI_NOT_CONFIGURED');
+assert.equal(calls,1);
+console.log('Ability concept ambiguity contracts passed.');
