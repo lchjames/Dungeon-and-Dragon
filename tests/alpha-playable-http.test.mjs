@@ -132,6 +132,25 @@ async function testComponent(component) {
       await call(gmConceptPath+'/'+concept.id,cookie,'PATCH',{status:'REVIEWED',reviewNote:'Concept accepted for design, not granted'});
       assert.equal((await call(conceptPath,playerCookie)).data.concepts[0].status,'REVIEWED');
       await call(conceptPath+'/'+concept.id,playerCookie,'PATCH',{status:'CANCELLED'},409);
+      const formalInput={name:'萬華鏡 GM 手動定義',attributeType:'LIGHT',rankCode:'1',targetPattern:'AREA',mpCost:2,descriptionZh:'GM manually authored fixture'};
+      const privateAbility=(await call('/api/gm/abilities',cookie,'POST',{...formalInput,libraryVisibility:'PRIVATE'},201)).data.ability;
+      const formal=(await call('/api/gm/abilities',cookie,'POST',formalInput,201)).data.ability;
+      const linkConcept=gmConceptPath+'/'+concept.id;
+      await call(linkConcept,playerCookie,'POST',{definitionId:formal.id},403);
+      await call(linkConcept,cookie,'POST',{definitionId:privateAbility.id},409);
+      const wrongTarget=(await call('/api/gm/abilities',cookie,'POST',{...formalInput,targetPattern:'SINGLE'},201)).data.ability;
+      await call(linkConcept,cookie,'POST',{definitionId:wrongTarget.id},409);
+      const linkedConcept=(await call(linkConcept,cookie,'POST',{definitionId:formal.id})).data.concept;
+      assert.equal(linkedConcept.formalDefinition.id,formal.id);
+      await call(linkConcept,cookie,'POST',{definitionId:formal.id});
+      const otherFormal=(await call('/api/gm/abilities',cookie,'POST',{...formalInput,name:'另一能力'},201)).data.ability;
+      await call(linkConcept,cookie,'POST',{definitionId:otherFormal.id},409);
+      assert.equal((await call(conceptPath,playerCookie)).data.concepts[0].formalDefinition.name,formal.name);
+      assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM character_acquired_abilities').get().n,0);
+      await call('/api/gm/abilities/'+formal.id,cookie,'PATCH',{libraryVisibility:'PRIVATE'});
+      const hiddenConcept=(await call(conceptPath,playerCookie)).data.concepts[0];
+      assert.equal(hiddenConcept.formalDefinition,null);assert.equal(hiddenConcept.formalDefinitionLinked,true);
+
 
       sqlite.prepare("INSERT INTO characters(id,owner_user_id,name,status,created_at,updated_at) VALUES ('fixture-action',?,'Free Action Hero','active',?,?)").run(owner,Date.now(),Date.now());
       const path='/api/player/characters/fixture-action/free-actions';

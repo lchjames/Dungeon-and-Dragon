@@ -22,6 +22,21 @@ async function refresh(){
       content.append(el('strong',c.name+' · '+labels[c.targetPattern]+' · '+c.status),el('p',c.directionTitle+'：'+c.directionDescription));
       if(gm)content.append(el('p','玩家：'+c.playerName));
       if(c.reviewNote)content.append(el('p',c.reviewNote));
+      if(c.formalDefinitionLinked)content.append(el('p',c.formalDefinition?'已連結正式能力：'+c.formalDefinition.name+' · Rank '+c.formalDefinition.rankCode+'（不代表角色已學習）':'已連結正式定義，目前未公開。'));
+      if(gm&&c.status==='REVIEWED'&&!c.formalDefinitionLinked){
+        const button=el('button','選擇已建立的正式能力定義');button.type='button';button.className='button button-small';
+        button.onclick=async()=>{button.disabled=true;try{
+          const {abilities}=await api('/api/gm/abilities?includeInactive=0');
+          const eligible=abilities.filter(a=>a.status==='active'&&a.libraryVisibility==='CAMPAIGN'&&a.classificationStatus==='CLASSIFIED'&&a.targetPattern===c.targetPattern&&a.resourceProfileStatus==='APPROVED');
+          if(!eligible.length){status.textContent='先在 GM 能力管理建立相同目標模式的公開正式能力。';button.disabled=false;return;}
+          const select=el('select');select.className='input';
+          for(const a of eligible){const option=el('option',a.name+' · Rank '+a.rankCode);option.value=a.id;select.append(option);}
+          const confirm=el('button','確認連結（不授予角色）');confirm.type='button';confirm.className='button button-small';
+          confirm.onclick=async()=>{confirm.disabled=true;try{await api(endpoint+'/'+encodeURIComponent(c.id),'POST',{definitionId:select.value});await refresh();}catch(e){status.textContent=e.message;confirm.disabled=false;}};
+          content.append(select,confirm);
+        }catch(e){status.textContent=e.message;button.disabled=false;}};
+        content.append(button);
+      }
       if(c.status==='PENDING'){
         const note=gm?el('textarea'):null;
         if(note){note.className='textarea';note.maxLength=1000;note.placeholder='概念審閱意見（不是正式能力批准）';content.append(note);}
