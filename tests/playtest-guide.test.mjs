@@ -33,5 +33,11 @@ assert.equal(encounter.effects.find(effect => effect.type === 'activate_encounte
   encounter.conditions.find(condition => condition.type === 'encounter_status').encounterId);
 assert.match(guide, /Start Combat on This Map/);
 assert.match(guide, /Complete Scenario Run/);
+assert.match(guide, /Close Runtime/);
+assert.match(guide, /完成冒險/);
+assert.match(guide, /GM 裁決輔助/);
+const playerGuide = read('public/playtest/index.html');
+for (const label of ['自由行動', '冒險記錄', '自創能力概念']) assert(playerGuide.includes(label));
+assert.match(read('docs/ROADMAP_ACCEPTANCE.md'), /No successful authorised execution recorded/);
 assert.match(guide, /href="\/assets\/playtest\.css"/);
 console.log('GM playtest guide links, anchors and canonical Story JSON validated.');

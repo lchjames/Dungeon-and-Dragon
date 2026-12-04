@@ -44,7 +44,7 @@
     <section class="panel playtest-step" id="explore">
       <p class="eyebrow">02 · GM + PLAYER</p><h2>探索、物件與敘事</h2>
       <ol>
-        <li>GM 回到 <strong>World / Maps → Scene Runtime &amp; Positions</strong>，在「入口」按 Start Runtime，再 Open Runtime。選擇測試角色作 Entity，點選格 (0,1) 放置角色。</li>
+        <li>GM 回到 <strong>World / Maps → Scene Runtime &amp; Positions</strong>，確認 Story 的場景開場檢查沒有阻礙，於「入口」選新冒險（或同一 Scenario 的既有 active run），按 Start Runtime，再 Open Runtime。選擇測試角色作 Entity，點選格 (0,1) 放置角色。</li>
         <li>在同一 World / Maps 頁的 <strong>Story Events</strong> 選入口 Active Runtime，建立 active Event「讀石碑」，Trigger Type 選 interact_object，保留 Once per Scene Run。</li>
       </ol>
       <p>把以下 JSON 分別貼入三個欄位，並把 SOURCE_OBJECT_ID 換成石碑的實際 sourceObjectId（不要用 Runtime Object ID）。</p>
@@ -60,7 +60,7 @@
       <ol start="3">
         <li>按 Create Event。玩家在 <strong>Location &amp; Map → Objects</strong> 以測試角色按石碑的 Interact；預期 Action 被使用、石碑由 ready 變 used，不能再次互動。</li>
         <li>玩家在 Map 的 <strong>Story</strong> 看到敘事。GM 在 Story Events 的 Runtime Flags、Revealed Narrative 和 Execution Audit 驗證記號及執行紀錄，必要時 Refresh。</li>
-        <li>玩家描述想解讀記號；GM 在 <strong>Characters → Basic Skill D100 Check</strong> 選適當技能，填上 Meaningful Reason，按 Resolve D100 Check。GM 按結果自行描述後果；這個檢定不會自行改寫故事或決定未定義的效果。</li>
+        <li>玩家在「自由行動｜向 GM 宣告」提交想解讀記號的宣告；GM Dashboard 的自由行動隊列可用「GM 裁決輔助」取得本地規則提示，再在 <strong>Characters → Basic Skill D100 Check</strong> 選適當技能，填上 Meaningful Reason，按 Resolve D100 Check。GM 按結果自行描述後果；將檢定紀錄連結同一宣告並填寫裁決結果；這個檢定不會自行改寫故事或決定未定義的效果。</li>
       </ol>
     </section>
     <section class="panel playtest-step" id="encounter">
@@ -102,7 +102,7 @@
 ]</pre>
       <h3>Approved Effects JSON</h3>
       <pre data-story-json="continue-effects">[{"type":"show_narrative","text":"你辨認出石碑的記號，成功進入內室。"}]</pre>
-      <p>玩家確認敘事後，GM 可在內室 Runtime 按 <strong>Complete Scenario Run</strong>。之後在 Story 將這次測試 Scenario 設為 archived 並儲存；不要封存或刪除其他場景。</p>
+      <p>玩家確認敘事後，GM 可在內室按 <strong>Close Runtime</strong> 完成場景；所有關聯場景及地圖關閉後，於 Scenario Runs 選「完成冒險」；若不再繼續則可選「中止冒險」。只有最後一個場景且沒有其他活躍場景時，也可使用 <strong>Complete Scenario Run</strong> 一次完成。終結後不能重開同一 run。之後在 Story 將這次測試 Scenario 設為 archived 並儲存；不要封存或刪除其他場景。</p>
     </section>
     <section class="panel playtest-step" id="verify">
       <p class="eyebrow">05 · ACCEPTANCE</p><h2>試玩驗收</h2>
@@ -112,7 +112,8 @@
         <li>GM 檢定、旗標與敘事紀錄正確；玩家只見應公開的內容。</li>
         <li>地圖遭遇含正確角色及敵人，戰鬥與遭遇結算分開。</li>
         <li>轉場後角色在指定 Spawn，旗標保留，內室敘事可看到。</li>
-        <li>結束後無活躍的測試 Combat / Runtime。</li>
+        <li>宣告的檢定與 GM 裁決歷史正確；玩家冒險記錄顯示已公開劇情。</li>
+        <li>結束後無活躍的測試 Combat / Runtime，Scenario Run 顯示 completed 或 aborted。</li>
       </ul>
       <p class="muted">如果任何步驟失敗，先記下場景、角色、控制項、錯誤文字及預期結果。不要提供 Key 或 GM 密碼，也不要重複按下寫入操作。一份本地或 CI 測試通過並不等於正式 D1 已重新驗收。</p>
       <a class="button button-ghost" href="/playtest/">回到玩家試玩指引</a>

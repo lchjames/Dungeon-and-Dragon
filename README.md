@@ -558,6 +558,8 @@ The next work should therefore be chosen from actual Alpha gameplay/usability ga
 
 ### Phase 3–5 progress (not full completion)
 
+See the [full-roadmap acceptance matrix](docs/ROADMAP_ACCEPTANCE.md) for implemented evidence, unresolved rule decisions and verification boundaries.
+
 - [Free-form actions and human GM decisions](docs/FREE_ACTION_AUTHORITY_ALPHA.md): player declaration/withdrawal/history, GM queue, authoritative D100 and opposed evidence, GM-private story execution links.
 - [GM action assistance](docs/GM_ACTION_GUIDANCE_ALPHA.md): local non-AI hints and opt-in configured AI adapter. Live AI inference is not configured.
 - [Self-created ability concept clarification](docs/AI_ABILITY_AMBIGUITY_CLARIFICATION_ALPHA.md): minimal name/target input, direction preview and GM concept review. Formal numerical proposal/approval and activation remain pending canonical scales.
