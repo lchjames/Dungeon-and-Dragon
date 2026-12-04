@@ -65,6 +65,24 @@ async function refresh() {
         }
         guide.onclick=async()=>{guide.disabled=true;try{renderGuidance(await api('/api/gm/free-actions/'+encodeURIComponent(action.id)+'/guidance'));}catch(e){status.textContent=e.message;}finally{guide.disabled=false;}};
         item.append(guide,guidanceBox);
+        const roll=el('button','直接進行正式 D100 檢定');roll.type='button';roll.className='button button-small';
+        roll.onclick=async()=>{
+          roll.disabled=true;
+          try{
+            const url='/api/gm/free-actions/'+encodeURIComponent(action.id)+'/roll-skill-check';
+            const {skills}=await api(url);
+            if(!skills.length){status.textContent='角色未有可用的基本技能。';roll.disabled=false;return;}
+            const select=el('select');select.className='input';select.setAttribute('aria-label','檢定技能');
+            for(const skill of skills){const option=el('option',skill.label+' · '+skill.naturalValue);option.value=skill.key;select.append(option);}
+            const reason=el('textarea');reason.className='textarea';reason.maxLength=1000;reason.placeholder='GM 確認檢定理由';
+            const modifier=el('input');modifier.type='number';modifier.value='0';modifier.step='1';modifier.setAttribute('aria-label','總修正值');
+            const confirm=el('button','確認技能並擲 D100');confirm.type='button';confirm.className='button button-small';
+            confirm.onclick=async()=>{confirm.disabled=true;try{await api(url,'POST',{skillKey:select.value,meaningfulReason:reason.value,totalModifier:Number(modifier.value)});await refresh();}catch(e){status.textContent=e.message;confirm.disabled=false;}};
+            roll.after(select,reason,modifier,confirm);
+          }catch(e){status.textContent=e.message;roll.disabled=false;}
+        };
+        item.append(roll);
+
         const load=el('button','連結正式技能檢定');load.type='button';load.className='button button-small';
         load.onclick=async()=>{
           load.disabled=true;

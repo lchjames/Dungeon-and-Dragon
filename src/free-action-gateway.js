@@ -1,3 +1,4 @@
+import { listCanonicalBasicSkills, resolveAndRecordBasicSkillCheck } from './basic-skill-check-authority.js';
 import { getActionGuidance } from './gm-action-guidance.js';
 import { ensureOpposedD100Authority } from './opposed-d100-authority.js';
 const schema = "CREATE TABLE IF NOT EXISTS free_action_requests (\n  id TEXT PRIMARY KEY,\n  character_id TEXT NOT NULL REFERENCES characters(id),\n  owner_user_id TEXT NOT NULL REFERENCES users(id),\n  client_request_id TEXT NOT NULL,\n  declaration TEXT NOT NULL,\n  context_json TEXT NOT NULL DEFAULT 'null',\n  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','RESOLVED','REJECTED','CANCELLED')),\n  narrative TEXT NOT NULL DEFAULT '',\n  created_at INTEGER NOT NULL,\n  decided_at INTEGER,\n  decided_by_user_id TEXT REFERENCES users(id),\n  UNIQUE(character_id,client_request_id)\n);\nCREATE INDEX IF NOT EXISTS idx_free_action_queue ON free_action_requests(status,created_at);".split(";").map(s => s.trim()).filter(Boolean);
@@ -58,7 +59,7 @@ async function mapContext(env, id) {
 export async function handleFreeAction(request, env, helpers) {
   const path = new URL(request.url).pathname;
   const player = path.match(/^\/api\/player\/characters\/([^/]+)\/free-actions(?:\/([^/]+))?$/);
-  const gm = path.match(/^\/api\/gm\/free-actions(?:\/([^/]+)(?:\/(?:skill-checks|story-executions|guidance))?)?$/);
+  const gm = path.match(/^\/api\/gm\/free-actions(?:\/([^/]+)(?:\/(?:skill-checks|story-executions|guidance|roll-skill-check))?)?$/);
   if (!player && !gm) return null;
   const { requireUser, requireGM, requireCharacter, assertCharacterUnlocked, readBody, validOrigin, json } = helpers;
   const user = gm ? await requireGM(request, env) : await requireUser(request, env);
@@ -80,6 +81,11 @@ export async function handleFreeAction(request, env, helpers) {
     execution_created_at INTEGER NOT NULL,linked_by_user_id TEXT NOT NULL REFERENCES users(id),linked_at INTEGER NOT NULL,
     PRIMARY KEY(action_id,execution_id)
   )`).run();
+  await env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS trg_free_action_check_pending
+    BEFORE INSERT ON free_action_skill_checks WHEN NOT EXISTS(
+      SELECT 1 FROM free_action_requests a JOIN character_skill_check_log c ON c.character_id=a.character_id
+      WHERE a.id=NEW.action_id AND c.id=NEW.check_id AND a.status='PENDING' AND c.created_at>=a.created_at)
+    BEGIN SELECT RAISE(ABORT,'FREE_ACTION_CHECK_NOT_PENDING'); END`).run();
   const base = 'SELECT a.*,c.name AS character_name FROM free_action_requests a JOIN characters c ON c.id=a.character_id';
   if (request.method === 'GET' && !id) {
     const history=gm && new URL(request.url).searchParams.get('history')==='1';
@@ -149,6 +155,41 @@ export async function handleFreeAction(request, env, helpers) {
     if(!linked)fail('只可連結宣告後、同一場景及地圖已完成的劇情事件。',409);
     const latest=await env.DB.prepare(base+' WHERE a.id=?').bind(id).first();
     return json({ok:true,action:await view(env,latest,true)});
+  }
+  if(gm && id && path.endsWith('/roll-skill-check')){
+    const lookup=()=>env.DB.prepare(base+' WHERE a.id=?').bind(id).first();
+    const row=await lookup();
+    if(!row)fail('找不到行動。',404);
+    if(request.method==='GET'){
+      if(row.status!=='PENDING')fail('只可處理待裁決行動。',409);
+      return json({ok:true,skills:await listCanonicalBasicSkills(env,row.character_id)});
+    }
+    if(request.method!=='POST')fail('不支援此方法。',405);
+    const body=await readBody(request),skillKey=body?.skillKey,reason=typeof body?.meaningfulReason==='string'?body.meaningfulReason.trim().normalize('NFKC'):'',modifier=Number(body?.totalModifier??0);
+    if(typeof skillKey!=='string'||!reason||reason.length>1000||!Number.isSafeInteger(modifier)||modifier < -10000||modifier > 10000)fail('請確認技能、理由與整數修正值。');
+    const checkId='skill_check_free_'+id;
+    const prior=()=>env.DB.prepare(`SELECT c.skill_key,c.meaningful_reason,c.total_modifier FROM character_skill_check_log c
+      JOIN free_action_skill_checks l ON l.check_id=c.id WHERE c.id=? AND l.action_id=?`).bind(checkId,id).first();
+    let existing=await prior();
+    if(!existing){
+      if(row.status!=='PENDING')fail('行動已處理。',409);
+      const character=await requireCharacter(env,row.character_id,user,true);
+      if(character.status!=='active')fail('只可使用 Active Character。',409);
+      await assertCharacterUnlocked(env,row.character_id);
+      try{
+        await resolveAndRecordBasicSkillCheck(env,row.character_id,{skillKey,meaningfulReason:reason,totalModifier:modifier,context:{freeActionId:id}},user.id,{
+          checkId,linkStatement:(cid,now)=>env.DB.prepare('INSERT INTO free_action_skill_checks(action_id,check_id,linked_by_user_id,linked_at) VALUES(?,?,?,?)').bind(id,cid,user.id,now)
+        });
+      }catch(error){
+        if(!await prior()){
+          if(String(error?.message).includes('FREE_ACTION_CHECK_NOT_PENDING'))fail('行動已處理。',409);
+          throw error;
+        }
+      }
+      existing=await prior();
+    }
+    if(!existing||existing.skill_key!==skillKey||existing.meaningful_reason!==reason||Number(existing.total_modifier)!==modifier)fail('此宣告已有不同的直接檢定；請使用正式檢定工具另作檢定。',409);
+    return json({ok:true,action:await view(env,await lookup(),true)});
   }
   if (gm && id && path.endsWith('/skill-checks')) {
     if (request.method !== 'POST') fail('不支援此方法。',405);

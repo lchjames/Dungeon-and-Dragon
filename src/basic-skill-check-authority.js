@@ -143,7 +143,7 @@ export async function listCanonicalBasicSkills(env, characterId) {
     }));
 }
 
-export async function resolveAndRecordBasicSkillCheck(env, characterId, input, actorUserId) {
+export async function resolveAndRecordBasicSkillCheck(env, characterId, input, actorUserId, internal = {}) {
   await ensureBasicSkillCheckAuthority(env);
   const skillKey = text(input?.skillKey, 80, 'Skill key', true);
   if (!CANONICAL_SKILL_KEYS.has(skillKey)) throw fail('Only one of the 23 canonical Basic Skills can be checked.', 409, 'BASIC_SKILL_NOT_CANONICAL');
@@ -160,7 +160,7 @@ export async function resolveAndRecordBasicSkillCheck(env, characterId, input, a
   const rawRoll = hasRawRoll ? Number(input.rawRoll) : rollDie(100);
   const resolution = resolveBasicSkillD100({ naturalSkillValue: natural, totalModifier: modifier, rawRoll });
   const now = Date.now();
-  const checkId = `skill_check_${crypto.randomUUID()}`;
+  const checkId = internal.checkId || `skill_check_${crypto.randomUUID()}`;
   const statements = [env.DB.prepare(`INSERT INTO character_skill_check_log (
     id, character_id, skill_id, skill_key, skill_label, natural_skill_value, total_modifier,
     effective_skill_value, raw_roll, result_value, passed, extreme_result, roll_source,
@@ -179,6 +179,7 @@ export async function resolveAndRecordBasicSkillCheck(env, characterId, input, a
     ) VALUES (?, ?, ?, ?, ?, 'PENDING_BALANCE', ?, NULL, ?, NULL, ?)`)
       .bind(growthId, checkId, characterId, skill.id, skill.key, Number(skill.growth_progress || 0), natural, now));
   }
+  if (internal.linkStatement) statements.push(internal.linkStatement(checkId, now));
   await env.DB.batch(statements);
   return {
     check: {

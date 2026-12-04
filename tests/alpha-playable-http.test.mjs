@@ -175,6 +175,7 @@ async function testComponent(component) {
       assert.equal(queue.length,1);assert.equal(queue[0].context,null);
       sqlite.prepare("INSERT INTO character_skills(id,character_id,key,label,natural_value,created_at,updated_at) VALUES ('fixture-perception','fixture-action','perception','察覺',30,?,?)").run(Date.now(),Date.now());
       const gmChecks='/api/gm/characters/fixture-action/basic-skill-checks';
+
       const check=(await call(gmChecks,cookie,'POST',{skillKey:'perception',rawRoll:10,meaningfulReason:'Inspect door',context:{gmSecret:'hidden'}},201)).data.check;
       const link='/api/gm/free-actions/'+a.id+'/skill-checks';
       await call(link,playerCookie,'POST',{checkId:check.id},403);
@@ -301,6 +302,23 @@ async function testComponent(component) {
       const archivedJournal=(await call(journalPath,playerCookie)).data.scenes[0];
       assert.equal(archivedJournal.scenarioStatus,'completed');
       assert.equal(archivedJournal.sceneStatus,'completed');
+      const direct=(await call(path,playerCookie,'POST',{declaration:'Direct check fixture',clientRequestId:'fixture-direct-roll-1'},201)).data.action;
+      const directPath='/api/gm/free-actions/'+direct.id+'/roll-skill-check';
+      const directRequest={skillKey:'perception',meaningfulReason:'GM confirmed direct check',totalModifier:0};
+      await call(directPath,playerCookie,'POST',directRequest,403);
+      assert.equal((await call(directPath,cookie)).data.skills[0].key,'perception');
+      const directResults=await Promise.all([call(directPath,cookie,'POST',directRequest),call(directPath,cookie,'POST',directRequest)]);
+      const rolled=directResults[0].data.action;
+      assert.equal(directResults[1].data.action.checks[0].id,rolled.checks[0].id);
+      assert.equal(rolled.checks.length,1);
+      assert.equal((await call(directPath,cookie,'POST',directRequest)).data.action.checks[0].id,rolled.checks[0].id);
+      await call(directPath,cookie,'POST',{...directRequest,totalModifier:1},409);
+      await call('/api/gm/free-actions/'+direct.id,cookie,'PATCH',{status:'RESOLVED',narrative:'Direct check adjudicated'});
+      assert.equal((await call(directPath,cookie,'POST',directRequest)).data.action.checks[0].id,rolled.checks[0].id);
+
+      const cancelled=(await call(path,playerCookie,'POST',{declaration:'Cancelled check fixture',clientRequestId:'fixture-cancel-roll-1'},201)).data.action;
+      await call(path+'/'+cancelled.id,playerCookie,'PATCH',{status:'CANCELLED'});
+      await call('/api/gm/free-actions/'+cancelled.id+'/roll-skill-check',cookie,'POST',directRequest,409);
       console.log('Local Worker HTTP/SQLite free-action: passed');
       return;
     }
