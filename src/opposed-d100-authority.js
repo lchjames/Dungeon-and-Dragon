@@ -185,7 +185,7 @@ function growthInsert(env, { id, checkId, participant, now }) {
       Number(participant.skill.growth_progress || 0), Number(participant.skill.natural_value || 0), now);
 }
 
-export async function resolveAndRecordOpposedD100(env, input, actorUserId) {
+export async function resolveAndRecordOpposedD100(env, input, actorUserId, internal = {}) {
   await ensureOpposedD100Authority(env);
   const reason = text(input?.meaningfulReason ?? input?.reason, 1000, 'Meaningful opposed-check reason', true);
   const contextJson = contextText(input?.context);
@@ -207,7 +207,7 @@ export async function resolveAndRecordOpposedD100(env, input, actorUserId) {
   });
 
   const now = Date.now();
-  const opposedId = `opposed_d100_${crypto.randomUUID()}`;
+  const opposedId = internal.opposedId || `opposed_d100_${crypto.randomUUID()}`;
   const sourceCheckId = `skill_check_${crypto.randomUUID()}`;
   const resistanceCheckId = `skill_check_${crypto.randomUUID()}`;
   const sourceGrowthId = opposed.source.greatSuccessGrowthEligible ? `skill_growth_${crypto.randomUUID()}` : null;
@@ -227,6 +227,7 @@ export async function resolveAndRecordOpposedD100(env, input, actorUserId) {
       resistanceParticipant.characterId, opposed.comparison, opposed.sourceStrictlyBreaksResistance ? 1 : 0,
       opposed.resistancePriorityOnTie ? 1 : 0, reason, contextJson, actorUserId || null, now));
 
+  if (internal.linkStatement) statements.push(internal.linkStatement(sourceCheckId, resistanceCheckId, now));
   await env.DB.batch(statements);
   const context = JSON.parse(contextJson);
   return {

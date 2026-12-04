@@ -82,6 +82,31 @@ async function refresh() {
           }catch(e){status.textContent=e.message;roll.disabled=false;}
         };
         item.append(roll);
+        const opposedRoll=el('button','直接進行對抗 D100');opposedRoll.type='button';opposedRoll.className='button button-small';
+        opposedRoll.onclick=async()=>{
+          opposedRoll.disabled=true;
+          try{
+            const url='/api/gm/free-actions/'+encodeURIComponent(action.id)+'/roll-opposed-check';
+            const {skills,characters}=await api(url);
+            if(!skills.length||!characters.length){status.textContent='沒有可配對的角色或技能。';opposedRoll.disabled=false;return;}
+            const selectFor=(choices,label)=>{const select=el('select');select.className='input';select.setAttribute('aria-label',label);for(const [value,text] of choices){const option=el('option',text);option.value=value;select.append(option);}return select;};
+            const ownSide=selectFor([['SOURCE','本角色為發動方'],['RESISTANCE','本角色為抵抗方']],'本角色一方');
+            const ownSkill=selectFor(skills.map(x=>[x.key,x.label+' · '+x.naturalValue]),'本角色技能');
+            const other=selectFor(characters.map(x=>[x.id,x.name]),'對手角色');
+            const otherSkill=selectFor([],'對手技能');
+            const modifier=label=>{const i=el('input');i.type='number';i.value='0';i.step='1';i.setAttribute('aria-label',label);return i;};
+            const ownMod=modifier('本角色修正'),otherMod=modifier('對手修正');
+            const reason=el('textarea');reason.maxLength=1000;reason.placeholder='GM 確認對抗理由';
+            const confirm=el('button','確認雙方並擲 D100');confirm.type='button';confirm.className='button button-small';
+            let version=0;
+            const load=async()=>{const v=++version;confirm.disabled=true;otherSkill.replaceChildren();try{const data=await api('/api/gm/characters/'+encodeURIComponent(other.value)+'/basic-skill-checks?limit=1');if(v!==version)return;for(const s of data.skills){const o=el('option',s.label+' · '+s.naturalValue);o.value=s.key;otherSkill.append(o);}confirm.disabled=!data.skills.length;}catch(e){if(v===version)status.textContent=e.message;}};
+            other.onchange=load;
+            confirm.onclick=async()=>{confirm.disabled=true;try{await api(url,'POST',{ownSide:ownSide.value,ownSkillKey:ownSkill.value,ownModifier:Number(ownMod.value),otherCharacterId:other.value,otherSkillKey:otherSkill.value,otherModifier:Number(otherMod.value),meaningfulReason:reason.value});await refresh();}catch(e){status.textContent=e.message;confirm.disabled=false;}};
+            opposedRoll.after(ownSide,ownSkill,ownMod,other,otherSkill,otherMod,reason,confirm);await load();
+          }catch(e){status.textContent=e.message;opposedRoll.disabled=false;}
+        };
+        item.append(opposedRoll);
+
 
         const load=el('button','連結正式技能檢定');load.type='button';load.className='button button-small';
         load.onclick=async()=>{

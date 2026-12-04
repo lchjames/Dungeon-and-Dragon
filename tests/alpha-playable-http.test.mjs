@@ -319,6 +319,21 @@ async function testComponent(component) {
       const cancelled=(await call(path,playerCookie,'POST',{declaration:'Cancelled check fixture',clientRequestId:'fixture-cancel-roll-1'},201)).data.action;
       await call(path+'/'+cancelled.id,playerCookie,'PATCH',{status:'CANCELLED'});
       await call('/api/gm/free-actions/'+cancelled.id+'/roll-skill-check',cookie,'POST',directRequest,409);
+
+      const directOpp=(await call(path,playerCookie,'POST',{declaration:'Direct opposed fixture',clientRequestId:'fixture-direct-opp-1'},201)).data.action;
+      const oppPath='/api/gm/free-actions/'+directOpp.id+'/roll-opposed-check';
+      const oppBody={ownSide:'RESISTANCE',ownSkillKey:'perception',ownModifier:0,otherCharacterId:'fixture-opponent',otherSkillKey:'perception',otherModifier:0,meaningfulReason:'GM confirmed opposition'};
+      await call(oppPath,playerCookie,'POST',oppBody,403);
+      assert((await call(oppPath,cookie)).data.characters.some(c=>c.id==='fixture-opponent'));
+      const pair=await Promise.all([call(oppPath,cookie,'POST',oppBody),call(oppPath,cookie,'POST',oppBody)]);
+      const ownCheck=pair[0].data.action.checks[0];
+      assert.equal(ownCheck.opposed.side,'RESISTANCE');
+      assert.equal(pair[1].data.action.checks[0].id,ownCheck.id);
+      const visible=(await call(path,playerCookie)).data.actions.find(a=>a.id===directOpp.id);
+      assert.equal(visible.checks.length,1);assert(!JSON.stringify(visible).includes('fixture-opponent'));
+      await call(oppPath,cookie,'POST',{...oppBody,ownSide:'SOURCE'},409);
+      await call('/api/gm/free-actions/'+directOpp.id,cookie,'PATCH',{status:'RESOLVED',narrative:'Opposition adjudicated'});
+      await call(oppPath,cookie,'POST',oppBody);
       console.log('Local Worker HTTP/SQLite free-action: passed');
       return;
     }

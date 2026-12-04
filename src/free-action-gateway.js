@@ -1,6 +1,6 @@
 import { listCanonicalBasicSkills, resolveAndRecordBasicSkillCheck } from './basic-skill-check-authority.js';
 import { getActionGuidance } from './gm-action-guidance.js';
-import { ensureOpposedD100Authority } from './opposed-d100-authority.js';
+import { ensureOpposedD100Authority, resolveAndRecordOpposedD100 } from './opposed-d100-authority.js';
 const schema = "CREATE TABLE IF NOT EXISTS free_action_requests (\n  id TEXT PRIMARY KEY,\n  character_id TEXT NOT NULL REFERENCES characters(id),\n  owner_user_id TEXT NOT NULL REFERENCES users(id),\n  client_request_id TEXT NOT NULL,\n  declaration TEXT NOT NULL,\n  context_json TEXT NOT NULL DEFAULT 'null',\n  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','RESOLVED','REJECTED','CANCELLED')),\n  narrative TEXT NOT NULL DEFAULT '',\n  created_at INTEGER NOT NULL,\n  decided_at INTEGER,\n  decided_by_user_id TEXT REFERENCES users(id),\n  UNIQUE(character_id,client_request_id)\n);\nCREATE INDEX IF NOT EXISTS idx_free_action_queue ON free_action_requests(status,created_at);".split(";").map(s => s.trim()).filter(Boolean);
 async function ensure(env) {
   for (const sql of schema) await env.DB.prepare(sql).run();
@@ -59,7 +59,7 @@ async function mapContext(env, id) {
 export async function handleFreeAction(request, env, helpers) {
   const path = new URL(request.url).pathname;
   const player = path.match(/^\/api\/player\/characters\/([^/]+)\/free-actions(?:\/([^/]+))?$/);
-  const gm = path.match(/^\/api\/gm\/free-actions(?:\/([^/]+)(?:\/(?:skill-checks|story-executions|guidance|roll-skill-check))?)?$/);
+  const gm = path.match(/^\/api\/gm\/free-actions(?:\/([^/]+)(?:\/(?:skill-checks|story-executions|guidance|roll-skill-check|roll-opposed-check))?)?$/);
   if (!player && !gm) return null;
   const { requireUser, requireGM, requireCharacter, assertCharacterUnlocked, readBody, validOrigin, json } = helpers;
   const user = gm ? await requireGM(request, env) : await requireUser(request, env);
@@ -155,6 +155,53 @@ export async function handleFreeAction(request, env, helpers) {
     if(!linked)fail('只可連結宣告後、同一場景及地圖已完成的劇情事件。',409);
     const latest=await env.DB.prepare(base+' WHERE a.id=?').bind(id).first();
     return json({ok:true,action:await view(env,latest,true)});
+  }
+  if(gm && id && path.endsWith('/roll-opposed-check')){
+    const lookup=()=>env.DB.prepare(base+' WHERE a.id=?').bind(id).first();
+    const row=await lookup();
+    if(!row)fail('找不到行動。',404);
+    if(request.method==='GET'){
+      if(row.status!=='PENDING')fail('只可處理待裁決行動。',409);
+      const {results:characters}=await env.DB.prepare("SELECT id,name FROM characters WHERE status='active' AND id<>? ORDER BY name,id LIMIT 200").bind(row.character_id).all();
+      return json({ok:true,skills:await listCanonicalBasicSkills(env,row.character_id),characters});
+    }
+    if(request.method!=='POST')fail('不支援此方法。',405);
+    const body=await readBody(request),other=body?.otherCharacterId,ownSide=body?.ownSide;
+    if(typeof other!=='string'||!other||other===row.character_id||!['SOURCE','RESISTANCE'].includes(ownSide))fail('請選擇另一角色及發動／抵抗方。');
+    const reason=typeof body?.meaningfulReason==='string'?body.meaningfulReason.trim().normalize('NFKC'):'';
+    const own={characterId:row.character_id,skillKey:body?.ownSkillKey,totalModifier:Number(body?.ownModifier??0)};
+    const opponent={characterId:other,skillKey:body?.otherSkillKey,totalModifier:Number(body?.otherModifier??0)};
+    if(!reason||reason.length>1000||[own,opponent].some(x=>typeof x.skillKey!=='string'||!x.skillKey||!Number.isSafeInteger(x.totalModifier)||Math.abs(x.totalModifier)>10000))fail('請確認雙方技能、理由與整數修正。');
+    const source=ownSide==='SOURCE'?own:opponent,resistance=ownSide==='SOURCE'?opponent:own;
+    const opposedId='opposed_d100_free_'+id;
+    const prior=()=>env.DB.prepare(`SELECT o.meaningful_reason,o.source_character_id,o.resistance_character_id,
+      s.skill_key as source_skill,s.total_modifier as source_mod,r.skill_key as resistance_skill,r.total_modifier as resistance_mod
+      FROM basic_skill_opposed_check_log o JOIN character_skill_check_log s ON s.id=o.source_check_id
+      JOIN character_skill_check_log r ON r.id=o.resistance_check_id
+      JOIN free_action_skill_checks l ON l.action_id=? AND (l.check_id=o.source_check_id OR l.check_id=o.resistance_check_id)
+      WHERE o.id=?`).bind(id,opposedId).first();
+    let existing=await prior();
+    if(!existing){
+      if(row.status!=='PENDING')fail('行動已處理。',409);
+      for(const who of [own,opponent]){
+        const character=await requireCharacter(env,who.characterId,user,true);
+        if(character.status!=='active')fail('只可使用 Active Character。',409);
+        await assertCharacterUnlocked(env,who.characterId);
+      }
+      try{
+        await resolveAndRecordOpposedD100(env,{source,resistance,meaningfulReason:reason,context:{freeActionId:id}},user.id,{
+          opposedId,linkStatement:(sid,rid,now)=>env.DB.prepare('INSERT INTO free_action_skill_checks(action_id,check_id,linked_by_user_id,linked_at) VALUES(?,?,?,?)').bind(id,ownSide==='SOURCE'?sid:rid,user.id,now)
+        });
+      }catch(error){
+        if(!await prior()){
+          if(String(error?.message).includes('FREE_ACTION_CHECK_NOT_PENDING'))fail('行動已處理。',409);
+          throw error;
+        }
+      }
+      existing=await prior();
+    }
+    if(!existing||existing.meaningful_reason!==reason||existing.source_character_id!==source.characterId||existing.resistance_character_id!==resistance.characterId||existing.source_skill!==source.skillKey||existing.resistance_skill!==resistance.skillKey||Number(existing.source_mod)!==source.totalModifier||Number(existing.resistance_mod)!==resistance.totalModifier)fail('此宣告已有不同的直接對抗檢定。',409);
+    return json({ok:true,action:await view(env,await lookup(),true)});
   }
   if(gm && id && path.endsWith('/roll-skill-check')){
     const lookup=()=>env.DB.prepare(base+' WHERE a.id=?').bind(id).first();

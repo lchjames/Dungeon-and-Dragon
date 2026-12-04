@@ -29,3 +29,7 @@ For a pending declaration with an unambiguous server-captured scene/map, the GM 
 ## Direct GM confirmed Basic Skill D100
 
 The pending queue now offers a direct formal D100 check. GM selects a canonical skill for the declaration's own active, unlocked character, enters a meaningful reason and modifier, then explicitly confirms a server roll. The existing Basic Skill authority records its normal immutable check and any PENDING_BALANCE eligibility; the link is written in the same D1 batch. A pending-state trigger prevents committing a check/link after cancellation or adjudication. One direct check per declaration is idempotent on exact retry; additional checks use the existing formal tools and link controls. No automatic Action/MP consumption or world consequence is implied.
+
+## Direct GM-confirmed opposed D100
+
+GM may choose the declaring character's side, a different active character, both canonical skills, modifiers and a meaningful reason. The shared opposed authority rolls both sides once, records both immutable checks and comparison, and atomically links only the declaring character's side. Exact retry is idempotent and conflicting retry is rejected. Pending-state, role, active-character and death-lock guards apply. The player sees only their own side and comparison, not opponent identity or private notes. No automatic world or resource changes.
